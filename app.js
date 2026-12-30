@@ -35,7 +35,8 @@ const ICONS = {
   layers: '<polygon points="12 3 3 8 12 13 21 8 12 3"/><polyline points="3 13 12 18 21 13"/>',
   star: '<polygon points="12 3 14.8 8.7 21 9.6 16.5 14 17.6 20.2 12 17.2 6.4 20.2 7.5 14 3 9.6 9.2 8.7 12 3"/>',
   heart: '<path d="M12 20s-7-4.5-9-9a5.2 5.2 0 0 1 9-4.5A5.2 5.2 0 0 1 21 11c-2 4.5-9 9-9 9z"/>',
-  bolt: '<polygon points="13 2 4 14 11 14 10 22 20 10 13 10 13 2"/>'
+  bolt: '<polygon points="13 2 4 14 11 14 10 22 20 10 13 10 13 2"/>',
+  paw: '<circle cx="11" cy="5.5" r="1.8"/><circle cx="16.5" cy="7.5" r="1.8"/><circle cx="6.5" cy="8.5" r="1.8"/><circle cx="18.5" cy="13" r="1.6"/><path d="M8.2 15.8c0-2.5 2.1-4.3 4.3-4.3s4.3 1.8 4.3 4.3c0 1.8-1.4 3.2-3 3.2-.5 0-1-.1-1.3-.3-.3.2-.8.3-1.3.3-1.6 0-3-1.4-3-3.2z"/>'
 };
 
 function iconSvg(name, size = 19, sw = 2.05) {
@@ -67,6 +68,12 @@ const DEFAULT_CATEGORIES = [
     color: '#0891B2', bg: 'var(--teal-soft)',
     subconcepts: ['Gimnasio / Cuota', 'Ropa deportiva', 'Material / Equipo', 'Suplementos', 'Partido'],
     defaultAmounts: [30, 40, 55, 80]
+  },
+  {
+    id: 'mascota', type: 'expense', name: 'Mascota', icon: 'paw',
+    color: '#D97706', bg: 'rgba(217, 119, 6, 0.13)',
+    subconcepts: ['Comida / Pienso', 'Veterinario', 'Accesorios / Juguetes', 'Higiene / Peluquería', 'Seguro'],
+    defaultAmounts: [15, 30, 50, 80]
   },
   {
     id: 'comida', type: 'expense', name: 'Comida y súper', icon: 'cart',
@@ -228,7 +235,7 @@ let ui = {
 // Normalize legacy emoji icons from v1 if present
 function normalizeCategories(cats) {
   const mapById = new Map(DEFAULT_CATEGORIES.map(c => [c.id, c]));
-  return cats.map(c => {
+  const normalized = cats.map(c => {
     if (!ICONS[c.icon] && mapById.has(c.id)) {
       const def = mapById.get(c.id);
       return { ...c, icon: def.icon, color: def.color, bg: def.bg };
@@ -236,6 +243,14 @@ function normalizeCategories(cats) {
     if (!ICONS[c.icon]) return { ...c, icon: 'tag' };
     return c;
   });
+  // Asegurar que la categoría Mascota esté disponible sin borrar los datos guardados
+  if (!normalized.some(c => c.id === 'mascota')) {
+    const petDef = mapById.get('mascota');
+    const sportIdx = normalized.findIndex(c => c.id === 'deporte');
+    if (sportIdx >= 0) normalized.splice(sportIdx + 1, 0, structuredClone(petDef));
+    else normalized.push(structuredClone(petDef));
+  }
+  return normalized;
 }
 
 function loadState() {
@@ -1388,7 +1403,7 @@ function openNewCategorySheet() {
         });
       });
       body.querySelector('#nc-pick-icon').addEventListener('click', () => {
-        const iconList = ['star', 'heart', 'bolt', 'car', 'gift', 'home', 'dumbbell', 'shirt', 'cart', 'tag'];
+        const iconList = ['paw', 'star', 'heart', 'bolt', 'car', 'gift', 'home', 'dumbbell', 'shirt', 'cart', 'tag'];
         openBubblePicker({
           title: 'Elige icono', selected: icon, chips: true,
           options: iconList.map(k => ({ value: k, label: k })),
