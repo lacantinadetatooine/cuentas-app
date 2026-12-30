@@ -1,0 +1,1495 @@
+/* ==========================================================
+   CUENTAS v2 — Apple Liquid Glass + Burbujas Flotantes
+   100% offline con localStorage. Sin dependencias externas.
+   ========================================================== */
+
+const STORAGE_KEY = 'cuentas_app_v1';
+
+const MONTHS_ES = [
+  'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+];
+const MONTHS_SHORT = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+
+// SF Symbols–style crisp vector icons (zero raw emojis)
+const ICONS = {
+  home: '<path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1z"/>',
+  shirt: '<path d="M20.4 7.3L16 4l-2 2.5h-4L8 4 3.6 7.3a1 1 0 0 0-.2 1.4l2 2.5 1.6-1V20a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-9.8l1.6 1 2-2.5a1 1 0 0 0-.2-1.4z"/>',
+  dumbbell: '<path d="M6.5 6.5v11M17.5 6.5v11M4 8.5v7M20 8.5v7M6.5 12h11"/>',
+  cart: '<circle cx="9" cy="20" r="1.5"/><circle cx="17" cy="20" r="1.5"/><path d="M3 4h2.5l2 11h10l2-8H6.5"/>',
+  sparkles: '<path d="M12 3l1.8 4.8L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.7L12 3z"/><path d="M19 16l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2z"/>',
+  phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><line x1="11" y1="18.5" x2="13" y2="18.5"/>',
+  car: '<path d="M5 13l1.5-5A2 2 0 0 1 8.4 6.5h7.2a2 2 0 0 1 1.9 1.5L19 13"/><rect x="3" y="13" width="18" height="5.5" rx="2"/><circle cx="7.5" cy="16" r="1"/><circle cx="16.5" cy="16" r="1"/>',
+  tag: '<path d="M12 3H5a2 2 0 0 0-2 2v7l9 9 9-9-9-9z"/><circle cx="7.5" cy="7.5" r="1.2"/>',
+  shield: '<path d="M12 3l7.5 3v5.5c0 4.5-3 8.2-7.5 9.5-4.5-1.3-7.5-5-7.5-9.5V6L12 3z"/><path d="M9 12l2 2 4-4"/>',
+  trend: '<path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/>',
+  briefcase: '<rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M8.5 7V5a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v2"/><path d="M3 12h18"/>',
+  gift: '<rect x="3.5" y="9" width="17" height="11.5" rx="2"/><path d="M3.5 13h17M12 9v11.5M12 9c-1.5-3-5-3-5-1s3.5 1 5 1zm0 0c1.5-3 5-3 5-1s-3.5 1-5 1z"/>',
+  plus: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
+  check: '<polyline points="20 6 9 17 4 12"/>',
+  chevron: '<polyline points="9 18 15 12 9 6"/>',
+  calendar: '<rect x="3.5" y="5" width="17" height="16" rx="3"/><line x1="3.5" y1="10" x2="20.5" y2="10"/><line x1="8" y1="3" x2="8" y2="7"/><line x1="16" y1="3" x2="16" y2="7"/>',
+  repeat: '<path d="M17 2l3 3-3 3"/><path d="M3 11V9a4 4 0 0 1 4-4h13"/><path d="M7 22l-3-3 3-3"/><path d="M21 13v2a4 4 0 0 1-4 4H4"/>',
+  note: '<path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><line x1="7.5" y1="9" x2="16.5" y2="9"/><line x1="7.5" y1="13" x2="13.5" y2="13"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/>',
+  layers: '<polygon points="12 3 3 8 12 13 21 8 12 3"/><polyline points="3 13 12 18 21 13"/>',
+  star: '<polygon points="12 3 14.8 8.7 21 9.6 16.5 14 17.6 20.2 12 17.2 6.4 20.2 7.5 14 3 9.6 9.2 8.7 12 3"/>',
+  heart: '<path d="M12 20s-7-4.5-9-9a5.2 5.2 0 0 1 9-4.5A5.2 5.2 0 0 1 21 11c-2 4.5-9 9-9 9z"/>',
+  bolt: '<polygon points="13 2 4 14 11 14 10 22 20 10 13 10 13 2"/>'
+};
+
+function iconSvg(name, size = 19, sw = 2.05) {
+  const path = ICONS[name] || ICONS.tag;
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${path}</svg>`;
+}
+
+function renderIconBox(cat, sizeCls = '') {
+  const iconKey = ICONS[cat.icon] ? cat.icon : 'tag';
+  const sz = sizeCls === 'xs' ? 14 : sizeCls === 'sm' ? 17 : 20;
+  return `<div class="icon-box ${sizeCls}" style="background:${cat.bg}; color:${cat.color}">${iconSvg(iconKey, sz)}</div>`;
+}
+
+const DEFAULT_CATEGORIES = [
+  {
+    id: 'casa', type: 'expense', name: 'Dinero de casa', icon: 'home',
+    color: '#F97316', bg: 'var(--orange-soft)',
+    subconcepts: ['Aporte mensual', 'Gastos casa', 'Compra para casa', 'Otro'],
+    defaultAmounts: [200, 300, 400, 500]
+  },
+  {
+    id: 'ropa', type: 'expense', name: 'Compra de ropa', icon: 'shirt',
+    color: '#EC4899', bg: 'var(--pink-soft)',
+    subconcepts: ['Ropa', 'Calzado', 'Accesorios', 'Pedido online', 'Otro'],
+    defaultAmounts: [25, 45, 60, 100]
+  },
+  {
+    id: 'deporte', type: 'expense', name: 'Compra deportiva', icon: 'dumbbell',
+    color: '#0891B2', bg: 'var(--teal-soft)',
+    subconcepts: ['Gimnasio / Cuota', 'Ropa deportiva', 'Material / Equipo', 'Suplementos', 'Partido'],
+    defaultAmounts: [30, 40, 55, 80]
+  },
+  {
+    id: 'comida', type: 'expense', name: 'Comida y súper', icon: 'cart',
+    color: '#16A34A', bg: 'var(--green-soft)',
+    subconcepts: ['Supermercado', 'Restaurante', 'Café / Desayuno', 'A domicilio'],
+    defaultAmounts: [12, 25, 45, 70]
+  },
+  {
+    id: 'ocio', type: 'expense', name: 'Ocio y salidas', icon: 'sparkles',
+    color: '#9333EA', bg: 'var(--purple-soft)',
+    subconcepts: ['Salidas / Plan', 'Cine / Eventos', 'Viaje', 'Capricho'],
+    defaultAmounts: [15, 30, 50, 80]
+  },
+  {
+    id: 'suscripciones', type: 'expense', name: 'Suscripciones', icon: 'phone',
+    color: '#007AFF', bg: 'rgba(0, 122, 255, 0.12)',
+    subconcepts: ['Móvil / Fibra', 'Streaming', 'Apps / Nube', 'Otro'],
+    defaultAmounts: [10, 15, 25, 35]
+  },
+  {
+    id: 'transporte', type: 'expense', name: 'Transporte', icon: 'car',
+    color: '#64748B', bg: 'var(--slate-soft)',
+    subconcepts: ['Gasolina', 'Transporte público', 'Parking / Peaje', 'Mantenimiento'],
+    defaultAmounts: [15, 30, 50, 65]
+  },
+  {
+    id: 'otros', type: 'expense', name: 'Otros', icon: 'tag',
+    color: '#64748B', bg: 'var(--slate-soft)',
+    subconcepts: ['Varios', 'Regalo', 'Salud / Farmacia'],
+    defaultAmounts: [10, 20, 35, 50]
+  },
+  {
+    id: 'ahorro', type: 'savings', name: 'Ahorro', icon: 'shield',
+    color: '#16A34A', bg: 'var(--green-soft)',
+    subconcepts: ['Ahorro mensual', 'Fondo emergencia', 'Meta personal', 'Extra'],
+    defaultAmounts: [100, 200, 300, 500]
+  },
+  {
+    id: 'inversion', type: 'savings', name: 'Inversiones', icon: 'trend',
+    color: '#5856D6', bg: 'var(--indigo-soft)',
+    subconcepts: ['Fondos / ETFs', 'Acciones', 'Aportación mensual', 'Cripto'],
+    defaultAmounts: [50, 100, 150, 300]
+  },
+  {
+    id: 'nomina', type: 'income', name: 'Nómina / Trabajo', icon: 'briefcase',
+    color: '#16A34A', bg: 'var(--green-soft)',
+    subconcepts: ['Nómina mensual', 'Paga extra', 'Trabajo extra'],
+    defaultAmounts: [1000, 1200, 1500, 1800]
+  },
+  {
+    id: 'extra', type: 'income', name: 'Otros ingresos', icon: 'gift',
+    color: '#0891B2', bg: 'var(--teal-soft)',
+    subconcepts: ['Bizum / Devolución', 'Regalo', 'Venta', 'Extra'],
+    defaultAmounts: [20, 50, 100, 200]
+  }
+];
+
+function pad2(n) { return String(n).padStart(2, '0'); }
+function getMonthKey(d) { return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`; }
+function todayStr() {
+  const d = new Date();
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+function parseMonthKey(key) {
+  const [y, m] = key.split('-').map(Number);
+  return { year: y, month: m - 1 };
+}
+function shiftMonthKey(key, delta) {
+  const { year, month } = parseMonthKey(key);
+  return getMonthKey(new Date(year, month + delta, 1));
+}
+function formatMonthLong(key) {
+  const { year, month } = parseMonthKey(key);
+  return `${MONTHS_ES[month]} ${year}`;
+}
+function formatMonthShort(key) {
+  const { year, month } = parseMonthKey(key);
+  return `${MONTHS_SHORT[month]} ${year}`;
+}
+function formatMoney(n) {
+  const val = Number(n) || 0;
+  return `${val.toLocaleString('es-ES', {
+    minimumFractionDigits: val % 1 === 0 ? 0 : 2,
+    maximumFractionDigits: 2
+  })} €`;
+}
+function uid() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+}
+function escapeHtml(s) {
+  return String(s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function createSampleData() {
+  const m0 = getMonthKey(new Date());
+  const m1 = shiftMonthKey(m0, -1);
+  const m2 = shiftMonthKey(m0, -2);
+  return [
+    { id: uid(), type: 'income', categoryId: 'nomina', subconcept: 'Nómina mensual', amount: 1450, date: `${m2}-01`, recurring: true, note: '' },
+    { id: uid(), type: 'expense', categoryId: 'casa', subconcept: 'Aporte mensual', amount: 300, date: `${m2}-02`, recurring: true, note: 'Dinero para casa' },
+    { id: uid(), type: 'savings', categoryId: 'ahorro', subconcept: 'Ahorro mensual', amount: 250, date: `${m2}-03`, recurring: true, note: '' },
+    { id: uid(), type: 'savings', categoryId: 'inversion', subconcept: 'Fondos / ETFs', amount: 100, date: `${m2}-03`, recurring: true, note: 'Aportación automática' },
+    { id: uid(), type: 'expense', categoryId: 'deporte', subconcept: 'Gimnasio / Cuota', amount: 39, date: `${m2}-05`, recurring: true, note: '' },
+    { id: uid(), type: 'expense', categoryId: 'suscripciones', subconcept: 'Móvil / Fibra', amount: 25, date: `${m2}-06`, recurring: true, note: '' },
+    { id: uid(), type: 'expense', categoryId: 'ropa', subconcept: 'Ropa', amount: 54, date: `${m2}-14`, recurring: false, note: 'Sudadera' },
+    { id: uid(), type: 'expense', categoryId: 'comida', subconcept: 'Supermercado', amount: 68, date: `${m2}-18`, recurring: false, note: '' },
+    { id: uid(), type: 'expense', categoryId: 'ocio', subconcept: 'Salidas / Plan', amount: 42, date: `${m2}-24`, recurring: false, note: 'Cena con amigos' },
+
+    { id: uid(), type: 'income', categoryId: 'nomina', subconcept: 'Nómina mensual', amount: 1450, date: `${m1}-01`, recurring: true, note: '' },
+    { id: uid(), type: 'expense', categoryId: 'casa', subconcept: 'Aporte mensual', amount: 300, date: `${m1}-02`, recurring: true, note: 'Dinero para casa' },
+    { id: uid(), type: 'savings', categoryId: 'ahorro', subconcept: 'Ahorro mensual', amount: 250, date: `${m1}-03`, recurring: true, note: '' },
+    { id: uid(), type: 'savings', categoryId: 'inversion', subconcept: 'Fondos / ETFs', amount: 100, date: `${m1}-03`, recurring: true, note: 'Aportación automática' },
+    { id: uid(), type: 'expense', categoryId: 'deporte', subconcept: 'Gimnasio / Cuota', amount: 39, date: `${m1}-05`, recurring: true, note: '' },
+    { id: uid(), type: 'expense', categoryId: 'suscripciones', subconcept: 'Móvil / Fibra', amount: 25, date: `${m1}-06`, recurring: true, note: '' },
+    { id: uid(), type: 'expense', categoryId: 'deporte', subconcept: 'Material / Equipo', amount: 65, date: `${m1}-11`, recurring: false, note: 'Zapatillas entreno' },
+    { id: uid(), type: 'expense', categoryId: 'ropa', subconcept: 'Calzado', amount: 79, date: `${m1}-19`, recurring: false, note: '' },
+    { id: uid(), type: 'expense', categoryId: 'comida', subconcept: 'Restaurante', amount: 34, date: `${m1}-22`, recurring: false, note: '' },
+
+    { id: uid(), type: 'income', categoryId: 'nomina', subconcept: 'Nómina mensual', amount: 1450, date: `${m0}-01`, recurring: true, note: '' },
+    { id: uid(), type: 'expense', categoryId: 'casa', subconcept: 'Aporte mensual', amount: 300, date: `${m0}-02`, recurring: true, note: 'Dinero para casa' },
+    { id: uid(), type: 'expense', categoryId: 'ropa', subconcept: 'Ropa', amount: 39.9, date: `${m0}-08`, recurring: false, note: 'Camiseta básica' }
+  ];
+}
+
+let state = {
+  theme: 'auto',
+  categories: structuredClone(DEFAULT_CATEGORIES),
+  transactions: [],
+  customSubconcepts: {},
+  lastUsed: { type: 'expense', categoryId: 'casa', subconcept: 'Aporte mensual' },
+  isDemoData: false
+};
+
+let ui = {
+  activeTab: 'home',
+  prevTab: 'home',
+  currentMonth: getMonthKey(new Date()),
+  openCats: new Set(['casa', 'ahorro']),
+  addForm: {
+    type: 'expense',
+    categoryId: 'casa',
+    subconcept: 'Aporte mensual',
+    customSub: '',
+    amount: '',
+    date: todayStr(),
+    recurring: false,
+    note: ''
+  },
+  pickerYear: new Date().getFullYear(),
+  bubbleOpen: false,
+  sheetOpen: false,
+  toastTimer: null
+};
+
+// Normalize legacy emoji icons from v1 if present
+function normalizeCategories(cats) {
+  const mapById = new Map(DEFAULT_CATEGORIES.map(c => [c.id, c]));
+  return cats.map(c => {
+    if (!ICONS[c.icon] && mapById.has(c.id)) {
+      const def = mapById.get(c.id);
+      return { ...c, icon: def.icon, color: def.color, bg: def.bg };
+    }
+    if (!ICONS[c.icon]) return { ...c, icon: 'tag' };
+    return c;
+  });
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      state = {
+        ...state,
+        ...parsed,
+        categories: Array.isArray(parsed.categories) && parsed.categories.length
+          ? normalizeCategories(parsed.categories)
+          : structuredClone(DEFAULT_CATEGORIES),
+        transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
+        customSubconcepts: parsed.customSubconcepts || {},
+        lastUsed: parsed.lastUsed || state.lastUsed
+      };
+    } else {
+      state.transactions = createSampleData();
+      state.isDemoData = true;
+      saveState();
+    }
+  } catch {
+    state.transactions = createSampleData();
+    state.isDemoData = true;
+  }
+  ui.addForm.type = state.lastUsed.type || 'expense';
+  ui.addForm.categoryId = state.lastUsed.categoryId || 'casa';
+  ui.addForm.subconcept = state.lastUsed.subconcept || '';
+  applyTheme();
+}
+
+function saveState() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
+}
+
+function applyTheme() {
+  const root = document.documentElement;
+  if (state.theme === 'auto') root.removeAttribute('data-theme');
+  else root.setAttribute('data-theme', state.theme);
+  const meta = document.getElementById('meta-theme-color');
+  if (meta) {
+    const isDark = state.theme === 'dark' ||
+      (state.theme === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    meta.setAttribute('content', isDark ? '#07090F' : '#EEF1F8');
+  }
+}
+
+function getCat(id) {
+  return state.categories.find(c => c.id === id) || state.categories[0];
+}
+function getCatsByType(type) {
+  return state.categories.filter(c => c.type === type);
+}
+function getSubconceptsForCat(catId) {
+  const cat = getCat(catId);
+  const base = cat ? (cat.subconcepts || []) : [];
+  const learned = state.customSubconcepts[catId] || [];
+  const fromTx = state.transactions.filter(t => t.categoryId === catId && t.subconcept).map(t => t.subconcept);
+  return [...new Set([...base, ...learned, ...fromTx])];
+}
+function getMonthTx(monthKey) {
+  return state.transactions
+    .filter(t => (t.date || '').slice(0, 7) === monthKey)
+    .sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id.localeCompare(a.id));
+}
+function getMonthTotals(monthKey) {
+  const list = getMonthTx(monthKey);
+  let income = 0, expense = 0, savings = 0;
+  for (const t of list) {
+    const amt = Number(t.amount) || 0;
+    if (t.type === 'income') income += amt;
+    else if (t.type === 'savings') savings += amt;
+    else expense += amt;
+  }
+  return { income, expense, savings, balance: income - expense - savings };
+}
+
+// ==========================================================
+// MOTOR DE APRENDIZAJE
+// ==========================================================
+function computeLearnedHabits(targetMonth) {
+  const groups = new Map();
+  for (const t of state.transactions) {
+    const key = `${t.categoryId}__${(t.subconcept || '').trim().toLowerCase()}`;
+    if (!groups.has(key)) {
+      groups.set(key, {
+        key, type: t.type, categoryId: t.categoryId,
+        subconcept: t.subconcept || getCat(t.categoryId).name,
+        amounts: [], months: new Set(), explicitRecurring: false
+      });
+    }
+    const g = groups.get(key);
+    g.amounts.push(Number(t.amount) || 0);
+    if (t.date) g.months.add(t.date.slice(0, 7));
+    if (t.recurring) g.explicitRecurring = true;
+  }
+
+  const currentKeys = new Set(
+    getMonthTx(targetMonth).map(t => `${t.categoryId}__${(t.subconcept || '').trim().toLowerCase()}`)
+  );
+
+  const habits = [];
+  for (const g of groups.values()) {
+    if (!g.explicitRecurring && g.months.size < 2) continue;
+    const freq = new Map();
+    for (const a of g.amounts) freq.set(a, (freq.get(a) || 0) + 1);
+    let suggestedAmount = g.amounts[g.amounts.length - 1];
+    let best = 0;
+    for (const [val, cnt] of freq.entries()) {
+      if (cnt >= best) { best = cnt; suggestedAmount = val; }
+    }
+    habits.push({ ...g, suggestedAmount, monthCount: g.months.size, addedThisMonth: currentKeys.has(g.key) });
+  }
+
+  return habits.sort((a, b) => {
+    if (a.addedThisMonth !== b.addedThisMonth) return a.addedThisMonth ? 1 : -1;
+    if (a.explicitRecurring !== b.explicitRecurring) return a.explicitRecurring ? -1 : 1;
+    return b.monthCount - a.monthCount;
+  });
+}
+
+function getSmartAmountsForCategory(catId) {
+  const cat = getCat(catId);
+  const freq = new Map();
+  for (const t of state.transactions) {
+    if (t.categoryId !== catId) continue;
+    const a = Number(t.amount);
+    if (a > 0) freq.set(a, (freq.get(a) || 0) + 1);
+  }
+  const learned = [...freq.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([value]) => ({ value, learned: true }));
+  const seen = new Set(learned.map(x => x.value));
+  const defaults = (cat.defaultAmounts || [10, 20, 50, 100])
+    .filter(v => !seen.has(v))
+    .slice(0, Math.max(0, 4 - learned.length))
+    .map(value => ({ value, learned: false }));
+  return [...learned, ...defaults];
+}
+
+function getCategoryAverage(catId) {
+  const byMonth = new Map();
+  for (const t of state.transactions) {
+    if (t.categoryId !== catId) continue;
+    const mk = (t.date || '').slice(0, 7);
+    byMonth.set(mk, (byMonth.get(mk) || 0) + (Number(t.amount) || 0));
+  }
+  if (!byMonth.size) return 0;
+  let sum = 0;
+  for (const v of byMonth.values()) sum += v;
+  return sum / byMonth.size;
+}
+
+// ==========================================================
+// FLOATING BUBBLE PICKER (Zero native <select>!)
+// ==========================================================
+function openBubblePicker({ title, options, selected, chips = false, onSelect }) {
+  const backdrop = document.getElementById('bubble-backdrop');
+  const pop = document.getElementById('bubble-popover');
+  const header = document.getElementById('bubble-header');
+  const list = document.getElementById('bubble-list');
+
+  header.innerHTML = `<span>${escapeHtml(title)}</span>`;
+  list.className = `bubble-list ${chips ? 'grid-chips' : ''}`;
+  list.innerHTML = options.map((opt, idx) => {
+    const isSel = opt.value === selected;
+    if (chips) {
+      return `
+        <button class="bubble-option chip ${isSel ? 'selected' : ''}" data-idx="${idx}">
+          ${escapeHtml(opt.label)}
+        </button>
+      `;
+    }
+    return `
+      <button class="bubble-option ${isSel ? 'selected' : ''}" data-idx="${idx}">
+        ${opt.iconHtml || ''}
+        <div class="bubble-option-label">
+          <span>${escapeHtml(opt.label)}</span>
+          ${opt.sub ? `<span class="bubble-option-sub">${escapeHtml(opt.sub)}</span>` : ''}
+        </div>
+        ${isSel ? `<div class="bubble-check">${iconSvg('check', 13, 3)}</div>` : ''}
+      </button>
+    `;
+  }).join('');
+
+  list.querySelectorAll('.bubble-option').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const chosen = options[Number(btn.dataset.idx)];
+      closeBubblePicker();
+      if (onSelect) onSelect(chosen.value);
+    });
+  });
+
+  backdrop.hidden = false;
+  pop.hidden = false;
+  requestAnimationFrame(() => {
+    backdrop.classList.add('open');
+    pop.classList.add('open');
+  });
+  ui.bubbleOpen = true;
+}
+
+function closeBubblePicker() {
+  const backdrop = document.getElementById('bubble-backdrop');
+  const pop = document.getElementById('bubble-popover');
+  backdrop.classList.remove('open');
+  pop.classList.remove('open');
+  ui.bubbleOpen = false;
+  setTimeout(() => {
+    if (!ui.bubbleOpen) {
+      backdrop.hidden = true;
+      pop.hidden = true;
+    }
+  }, 240);
+}
+
+// ==========================================================
+// TOAST & GLASS SHEET
+// ==========================================================
+function showToast(msg, actionLabel, onAction) {
+  const toast = document.getElementById('toast');
+  const msgEl = document.getElementById('toast-message');
+  const btn = document.getElementById('toast-action');
+  msgEl.textContent = msg;
+  if (actionLabel && onAction) {
+    btn.textContent = actionLabel;
+    btn.hidden = false;
+    btn.onclick = () => { onAction(); hideToast(); };
+  } else {
+    btn.hidden = true;
+    btn.onclick = null;
+  }
+  toast.classList.add('show');
+  clearTimeout(ui.toastTimer);
+  ui.toastTimer = setTimeout(hideToast, actionLabel ? 4200 : 2500);
+}
+
+function hideToast() { document.getElementById('toast').classList.remove('show'); }
+
+function openSheet(title, html, onReady) {
+  const backdrop = document.getElementById('sheet-backdrop');
+  const sheet = document.getElementById('bottom-sheet');
+  document.getElementById('sheet-title').textContent = title;
+  document.getElementById('sheet-body').innerHTML = html;
+  backdrop.hidden = false;
+  sheet.hidden = false;
+  requestAnimationFrame(() => {
+    backdrop.classList.add('open');
+    sheet.classList.add('open');
+  });
+  ui.sheetOpen = true;
+  if (onReady) onReady(document.getElementById('sheet-body'));
+}
+
+function closeSheet() {
+  const backdrop = document.getElementById('sheet-backdrop');
+  const sheet = document.getElementById('bottom-sheet');
+  backdrop.classList.remove('open');
+  sheet.classList.remove('open');
+  ui.sheetOpen = false;
+  setTimeout(() => {
+    if (!ui.sheetOpen) {
+      backdrop.hidden = true;
+      sheet.hidden = true;
+    }
+  }, 280);
+}
+
+// ==========================================================
+// NAV & HEADER
+// ==========================================================
+const TAB_META = {
+  home: { title: 'Resumen', kicker: 'Mis finanzas' },
+  categories: { title: 'Apartados', kicker: 'Desplegables' },
+  add: { title: 'Añadir', kicker: 'Rápido y sencillo' },
+  history: { title: 'Evolución', kicker: 'Aprendizaje mensual' }
+};
+
+function renderHeader() {
+  const meta = TAB_META[ui.activeTab] || TAB_META.home;
+  document.getElementById('page-title').textContent = meta.title;
+  document.getElementById('header-kicker').textContent = meta.kicker;
+  document.getElementById('current-month-label').textContent = formatMonthShort(ui.currentMonth);
+}
+
+function switchTab(tab) {
+  if (ui.activeTab !== 'add' && tab === 'add') ui.prevTab = ui.activeTab;
+  ui.activeTab = tab;
+
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.tab === tab);
+  });
+  document.getElementById('fab-add').classList.toggle('active', tab === 'add');
+  document.querySelectorAll('.view').forEach(v => {
+    v.classList.toggle('active', v.id === `view-${tab}`);
+  });
+  renderHeader();
+  renderActiveView();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+function renderActiveView() {
+  if (ui.activeTab === 'home') renderHome();
+  else if (ui.activeTab === 'categories') renderCategories();
+  else if (ui.activeTab === 'add') renderAdd();
+  else if (ui.activeTab === 'history') renderHistory();
+}
+
+// ==========================================================
+// VIEW 1: RESUMEN
+// ==========================================================
+function renderHome() {
+  const el = document.getElementById('view-home');
+  const totals = getMonthTotals(ui.currentMonth);
+  const txs = getMonthTx(ui.currentMonth);
+  const habits = computeLearnedHabits(ui.currentMonth);
+  const casaTotal = txs.filter(t => t.categoryId === 'casa').reduce((s, t) => s + Number(t.amount), 0);
+  const otherExp = Math.max(0, totals.expense - casaTotal);
+  const denom = Math.max(totals.income, totals.expense + totals.savings, 1);
+
+  const casaPct = Math.round((casaTotal / denom) * 100);
+  const savPct = Math.round((totals.savings / denom) * 100);
+  const othPct = Math.round((otherExp / denom) * 100);
+
+  const pillCls = totals.balance > 0 ? 'pos' : totals.balance < 0 ? 'neg' : '';
+  const pillText = totals.income === 0 && totals.expense === 0 && totals.savings === 0
+    ? 'Sin movimientos'
+    : totals.balance >= 0 ? 'En positivo' : 'Por encima';
+
+  el.innerHTML = `
+    <div class="hero-card">
+      <div class="hero-inner">
+        <div class="hero-row">
+          <span class="hero-label">Disponible en ${MONTHS_ES[parseMonthKey(ui.currentMonth).month]}</span>
+          <span class="hero-pill ${pillCls}">${pillText}</span>
+        </div>
+        <div class="hero-amount">${formatMoney(totals.balance)}</div>
+        <div class="hero-stats">
+          <div class="hero-stat">
+            <span class="hero-stat-label">Ingresos</span>
+            <span class="hero-stat-val inc">${formatMoney(totals.income)}</span>
+          </div>
+          <div class="hero-stat">
+            <span class="hero-stat-label">Gastos</span>
+            <span class="hero-stat-val">${formatMoney(totals.expense)}</span>
+          </div>
+          <div class="hero-stat">
+            <span class="hero-stat-label">Ahorro / Inv.</span>
+            <span class="hero-stat-val sav">${formatMoney(totals.savings)}</span>
+          </div>
+        </div>
+        <div class="hero-progress">
+          <div class="hero-progress-seg" style="width:${casaPct}%; background:#FB923C"></div>
+          <div class="hero-progress-seg" style="width:${savPct}%; background:#818CF8"></div>
+          <div class="hero-progress-seg" style="width:${othPct}%; background:#38BDF8"></div>
+        </div>
+        <div class="hero-legend">
+          <span><i class="dot" style="background:#FB923C"></i>Casa ${formatMoney(casaTotal)}</span>
+          <span><i class="dot" style="background:#818CF8"></i>Ahorro ${formatMoney(totals.savings)}</span>
+          <span><i class="dot" style="background:#38BDF8"></i>Otros ${formatMoney(otherExp)}</span>
+        </div>
+      </div>
+    </div>
+
+    ${habits.length ? `
+      <div class="section-head">
+        <span class="section-title">Habituales sugeridos</span>
+        <button class="section-link" id="home-see-habits">Ver todos</button>
+      </div>
+      <div class="bubble-strip">
+        ${habits.slice(0, 6).map(h => {
+          const cat = getCat(h.categoryId);
+          return `
+            <button class="habit-bubble ${h.addedThisMonth ? 'done' : ''}" data-habit-key="${escapeHtml(h.key)}" ${h.addedThisMonth ? 'disabled' : ''}>
+              ${renderIconBox(cat, 'xs')}
+              <div class="habit-bubble-text">
+                <span class="habit-bubble-title">${escapeHtml(h.subconcept)}</span>
+                <span class="habit-bubble-sub">${formatMoney(h.suggestedAmount)} · ${cat.name}</span>
+              </div>
+              <div class="habit-bubble-plus">${iconSvg(h.addedThisMonth ? 'check' : 'plus', 13, 2.8)}</div>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    ` : ''}
+
+    <div class="section-head">
+      <span class="section-title">Últimos movimientos</span>
+      ${txs.length ? `<button class="section-link" id="home-see-all">Ver apartados</button>` : ''}
+    </div>
+
+    ${txs.length ? `
+      <div class="glass-card compact">
+        <div class="tx-list">
+          ${txs.slice(0, 6).map(t => renderTxRow(t, false)).join('')}
+        </div>
+      </div>
+    ` : `
+      <div class="glass-card empty-state">
+        <div class="icon-box" style="margin:0 auto; background:rgba(0,122,255,0.12); color:var(--accent)">${iconSvg('sparkles', 22)}</div>
+        <h3>Todo limpio en ${MONTHS_ES[parseMonthKey(ui.currentMonth).month]}</h3>
+        <p>Pulsa el botón <strong>+</strong> abajo para añadir un movimiento con burbujas flotantes.</p>
+      </div>
+    `}
+  `;
+
+  el.querySelectorAll('.habit-bubble').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const h = habits.find(x => x.key === btn.dataset.habitKey);
+      if (h && !h.addedThisMonth) addHabitTransaction(h);
+    });
+  });
+
+  el.querySelectorAll('.tx-row').forEach(row => {
+    row.addEventListener('click', () => openEditTxSheet(row.dataset.txId));
+  });
+
+  const seeAll = document.getElementById('home-see-all');
+  if (seeAll) seeAll.addEventListener('click', () => switchTab('categories'));
+  const seeHabits = document.getElementById('home-see-habits');
+  if (seeHabits) seeHabits.addEventListener('click', () => switchTab('history'));
+}
+
+function renderTxRow(t, compact = false) {
+  const cat = getCat(t.categoryId);
+  const sign = t.type === 'income' ? '+' : t.type === 'savings' ? '→ ' : '−';
+  const day = (t.date || '').slice(8, 10);
+  const mIdx = Number((t.date || '').slice(5, 7)) - 1;
+  const dateLabel = day && mIdx >= 0 ? `${Number(day)} ${MONTHS_SHORT[mIdx]}` : '';
+  const metaParts = [cat.name, dateLabel, t.note].filter(Boolean);
+
+  return `
+    <button class="tx-row ${compact ? 'compact' : ''}" data-tx-id="${t.id}">
+      ${compact ? '' : renderIconBox(cat, 'sm')}
+      <div class="tx-info">
+        <div class="tx-title">
+          <span>${escapeHtml(t.subconcept || cat.name)}</span>
+          ${t.recurring ? '<span class="pill-tag">Fijo</span>' : ''}
+        </div>
+        <div class="tx-meta">${escapeHtml(metaParts.join(' · '))}</div>
+      </div>
+      <div class="tx-amount ${t.type}">${sign}${formatMoney(t.amount)}</div>
+    </button>
+  `;
+}
+
+function addHabitTransaction(habit) {
+  const { year, month } = parseMonthKey(ui.currentMonth);
+  const now = new Date();
+  const day = (now.getFullYear() === year && now.getMonth() === month) ? pad2(now.getDate()) : '01';
+  const newTx = {
+    id: uid(),
+    type: habit.type,
+    categoryId: habit.categoryId,
+    subconcept: habit.subconcept,
+    amount: habit.suggestedAmount,
+    date: `${ui.currentMonth}-${day}`,
+    recurring: true,
+    note: ''
+  };
+  state.transactions.push(newTx);
+  saveState();
+  renderActiveView();
+  showToast(`Añadido ${habit.subconcept} · ${formatMoney(habit.suggestedAmount)}`, 'Deshacer', () => {
+    state.transactions = state.transactions.filter(t => t.id !== newTx.id);
+    saveState();
+    renderActiveView();
+  });
+}
+
+// ==========================================================
+// VIEW 2: APARTADOS (Expandable Glass Cards)
+// ==========================================================
+function renderCategories() {
+  const el = document.getElementById('view-categories');
+  const prevMonth = shiftMonthKey(ui.currentMonth, -1);
+  const currentTxs = getMonthTx(ui.currentMonth);
+  const prevTxs = getMonthTx(prevMonth);
+
+  const groups = [
+    { title: 'Casa y gastos', type: 'expense' },
+    { title: 'Ahorro e inversiones', type: 'savings' },
+    { title: 'Ingresos', type: 'income' }
+  ];
+
+  el.innerHTML = groups.map(g => {
+    const cats = getCatsByType(g.type);
+    return `
+      <div class="section-head"><span class="section-title">${g.title}</span></div>
+      <div class="cat-stack">
+        ${cats.map(cat => {
+          const catTxs = currentTxs.filter(t => t.categoryId === cat.id);
+          const total = catTxs.reduce((s, t) => s + Number(t.amount), 0);
+          const prevTotal = prevTxs.filter(t => t.categoryId === cat.id).reduce((s, t) => s + Number(t.amount), 0);
+          const avg = getCategoryAverage(cat.id);
+          const isOpen = ui.openCats.has(cat.id);
+
+          let trendHtml = '<span class="cat-trend flat">—</span>';
+          if (total > 0 && prevTotal > 0) {
+            const pct = Math.round(((total - prevTotal) / prevTotal) * 100);
+            if (Math.abs(pct) < 2) trendHtml = '<span class="cat-trend flat">Igual</span>';
+            else {
+              const up = pct > 0;
+              const cls = cat.type === 'expense' ? (up ? 'up' : 'down') : (up ? 'good' : 'flat');
+              trendHtml = `<span class="cat-trend ${cls}">${up ? '▲' : '▼'} ${Math.abs(pct)}%</span>`;
+            }
+          } else if (total > 0) {
+            trendHtml = `<span class="cat-trend flat">${catTxs.length} mov.</span>`;
+          }
+
+          return `
+            <div class="cat-card ${isOpen ? 'open' : ''}" data-cat-id="${cat.id}">
+              <button class="cat-head" aria-expanded="${isOpen}">
+                ${renderIconBox(cat)}
+                <div class="cat-meta">
+                  <div class="cat-name">${escapeHtml(cat.name)}</div>
+                  <div class="cat-count">${catTxs.length ? `${catTxs.length} movimiento${catTxs.length > 1 ? 's' : ''}` : 'Sin movimientos'}</div>
+                </div>
+                <div class="cat-right">
+                  <div class="cat-total-col">
+                    <div class="cat-total">${formatMoney(total)}</div>
+                    ${trendHtml}
+                  </div>
+                  <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
+                </div>
+              </button>
+              <div class="cat-body-wrap">
+                <div class="cat-body-inner">
+                  <div class="cat-body">
+                    ${avg > 0 ? `<div class="insight-pill"><span>Media mensual aprendida</span><strong>${formatMoney(Math.round(avg))}</strong></div>` : ''}
+                    ${catTxs.length ? `<div class="tx-list">${catTxs.map(t => renderTxRow(t, true)).join('')}</div>` : `<p style="font-size:13px; color:var(--text-tertiary)">Nada apuntado aquí este mes.</p>`}
+                    <button class="bubble-inline-btn" data-quick-cat="${cat.id}">${iconSvg('plus', 14, 2.6)} Añadir en ${escapeHtml(cat.name)}</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }).join('');
+
+  el.querySelectorAll('.cat-head').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const card = btn.closest('.cat-card');
+      const id = card.dataset.catId;
+      if (ui.openCats.has(id)) {
+        ui.openCats.delete(id);
+        card.classList.remove('open');
+        btn.setAttribute('aria-expanded', 'false');
+      } else {
+        ui.openCats.add(id);
+        card.classList.add('open');
+        btn.setAttribute('aria-expanded', 'true');
+      }
+    });
+  });
+
+  el.querySelectorAll('.tx-row').forEach(row => {
+    row.addEventListener('click', (e) => { e.stopPropagation(); openEditTxSheet(row.dataset.txId); });
+  });
+
+  el.querySelectorAll('.bubble-inline-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const cat = getCat(btn.dataset.quickCat);
+      ui.addForm.type = cat.type;
+      ui.addForm.categoryId = cat.id;
+      ui.addForm.subconcept = getSubconceptsForCat(cat.id)[0] || '';
+      ui.addForm.date = `${ui.currentMonth}-${pad2(Math.min(new Date().getDate(), 28))}`;
+      switchTab('add');
+    });
+  });
+}
+
+// ==========================================================
+// VIEW 3: AÑADIR (TODO CON BURBUJAS FLOTANTES)
+// ==========================================================
+function renderAdd() {
+  const el = document.getElementById('view-add');
+  const f = ui.addForm;
+  const cats = getCatsByType(f.type);
+  if (!cats.some(c => c.id === f.categoryId)) f.categoryId = cats[0].id;
+  const activeCat = getCat(f.categoryId);
+  const subs = getSubconceptsForCat(f.categoryId);
+  if (!f.subconcept || (!subs.includes(f.subconcept) && f.subconcept !== '__custom__')) {
+    f.subconcept = subs[0] || '';
+  }
+  const smartAmounts = getSmartAmountsForCategory(f.categoryId);
+
+  const freqLabel = f.recurring ? 'Habitual · cada mes' : 'Solo esta vez';
+  const conceptLabel = f.subconcept === '__custom__' ? 'Nuevo concepto' : (f.subconcept || 'Elegir');
+
+  el.innerHTML = `
+    <div class="segmented" role="tablist">
+      <button class="seg-btn ${f.type === 'expense' ? 'active' : ''}" data-type="expense">Gasto</button>
+      <button class="seg-btn ${f.type === 'savings' ? 'active' : ''}" data-type="savings">Ahorro / Inv.</button>
+      <button class="seg-btn ${f.type === 'income' ? 'active' : ''}" data-type="income">Ingreso</button>
+    </div>
+
+    <div class="glass-card amount-card">
+      <div class="amount-row">
+        <input type="number" inputmode="decimal" step="0.01" min="0" id="add-amount" class="amount-input" placeholder="0" value="${escapeHtml(f.amount)}">
+        <span class="amount-eur">€</span>
+      </div>
+      <div class="qa-bubbles">
+        ${smartAmounts.map(a => `
+          <button class="qa-bubble ${a.learned ? 'learned' : ''}" data-qa="${a.value}">
+            ${a.learned ? '★ ' : ''}${formatMoney(a.value)}
+          </button>
+        `).join('')}
+      </div>
+    </div>
+
+    <div class="bubble-grid">
+      <button class="bubble-trigger" id="pick-cat">
+        <div class="bt-left">
+          ${renderIconBox(activeCat, 'sm')}
+          <div>
+            <span class="bt-caption">Categoría</span>
+            <span class="bt-value">${escapeHtml(activeCat.name)}</span>
+          </div>
+        </div>
+        <span class="bt-chip">Cambiar ${iconSvg('chevron', 13, 2.5)}</span>
+      </button>
+
+      <button class="bubble-trigger" id="pick-sub">
+        <div class="bt-left">
+          <div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('layers', 17)}</div>
+          <div>
+            <span class="bt-caption">Concepto</span>
+            <span class="bt-value">${escapeHtml(conceptLabel)}</span>
+          </div>
+        </div>
+        <span class="bt-chip">Elegir ${iconSvg('chevron', 13, 2.5)}</span>
+      </button>
+
+      ${f.subconcept === '__custom__' ? `
+        <div class="bubble-trigger">
+          <div class="bt-left" style="flex:1">
+            <div class="icon-box sm" style="background:rgba(0,122,255,0.12); color:var(--accent)">${iconSvg('plus', 17)}</div>
+            <input type="text" id="add-custom-sub" class="bt-input" style="text-align:left" placeholder="Escribe el nuevo concepto…" value="${escapeHtml(f.customSub)}">
+          </div>
+        </div>
+      ` : ''}
+
+      <button class="bubble-trigger" id="pick-freq">
+        <div class="bt-left">
+          <div class="icon-box sm" style="background:rgba(0,122,255,0.12); color:var(--accent)">${iconSvg('repeat', 16)}</div>
+          <div>
+            <span class="bt-caption">Frecuencia</span>
+            <span class="bt-value">${freqLabel}</span>
+          </div>
+        </div>
+        <span class="bt-chip">Cambiar ${iconSvg('chevron', 13, 2.5)}</span>
+      </button>
+
+      <div class="bubble-trigger">
+        <div class="bt-left">
+          <div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('calendar', 16)}</div>
+          <span class="bt-caption" style="font-size:13px; text-transform:none; color:var(--text)">Fecha</span>
+        </div>
+        <input type="date" id="add-date" class="bt-input" style="color:var(--accent); font-weight:600" value="${escapeHtml(f.date)}">
+      </div>
+
+      <div class="bubble-trigger">
+        <div class="bt-left">
+          <div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('note', 16)}</div>
+          <span class="bt-caption" style="font-size:13px; text-transform:none; color:var(--text)">Nota</span>
+        </div>
+        <input type="text" id="add-note" class="bt-input" placeholder="Opcional" value="${escapeHtml(f.note)}">
+      </div>
+    </div>
+
+    <button class="primary-btn" id="add-save-btn">
+      ${iconSvg('check', 18, 2.8)}
+      <span>Guardar ${f.type === 'income' ? 'ingreso' : f.type === 'savings' ? 'ahorro / inv.' : 'gasto'}</span>
+    </button>
+  `;
+
+  el.querySelectorAll('.seg-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      f.type = btn.dataset.type;
+      f.categoryId = getCatsByType(f.type)[0].id;
+      f.subconcept = getSubconceptsForCat(f.categoryId)[0] || '';
+      renderAdd();
+    });
+  });
+
+  const amt = document.getElementById('add-amount');
+  amt.addEventListener('input', () => { f.amount = amt.value; });
+  el.querySelectorAll('.qa-bubble').forEach(btn => {
+    btn.addEventListener('click', () => {
+      f.amount = btn.dataset.qa;
+      amt.value = f.amount;
+    });
+  });
+
+  document.getElementById('pick-cat').addEventListener('click', () => {
+    openBubblePicker({
+      title: 'Elige categoría',
+      selected: f.categoryId,
+      options: cats.map(c => ({
+        value: c.id,
+        label: c.name,
+        sub: `${getSubconceptsForCat(c.id).slice(0, 2).join(', ')}`,
+        iconHtml: renderIconBox(c, 'sm')
+      })),
+      onSelect: (val) => {
+        f.categoryId = val;
+        f.subconcept = getSubconceptsForCat(val)[0] || '';
+        f.customSub = '';
+        renderAdd();
+      }
+    });
+  });
+
+  document.getElementById('pick-sub').addEventListener('click', () => {
+    openBubblePicker({
+      title: activeCat.name,
+      selected: f.subconcept,
+      chips: true,
+      options: [
+        ...subs.map(s => ({ value: s, label: s })),
+        { value: '__custom__', label: '+ Escribir otro' }
+      ],
+      onSelect: (val) => {
+        f.subconcept = val;
+        renderAdd();
+        if (val === '__custom__') {
+          const inp = document.getElementById('add-custom-sub');
+          if (inp) inp.focus();
+        }
+      }
+    });
+  });
+
+  document.getElementById('pick-freq').addEventListener('click', () => {
+    openBubblePicker({
+      title: '¿Se repite cada mes?',
+      selected: f.recurring ? '1' : '0',
+      options: [
+        { value: '0', label: 'Solo esta vez', sub: 'Apunte puntual', iconHtml: `<div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('calendar', 16)}</div>` },
+        { value: '1', label: 'Habitual (cada mes)', sub: 'La app lo aprenderá para añadirlo con 1 toque', iconHtml: `<div class="icon-box sm" style="background:rgba(0,122,255,0.12); color:var(--accent)">${iconSvg('repeat', 16)}</div>` }
+      ],
+      onSelect: (val) => {
+        f.recurring = val === '1';
+        renderAdd();
+      }
+    });
+  });
+
+  const cs = document.getElementById('add-custom-sub');
+  if (cs) cs.addEventListener('input', (e) => { f.customSub = e.target.value; });
+  document.getElementById('add-date').addEventListener('change', (e) => { f.date = e.target.value; });
+  document.getElementById('add-note').addEventListener('input', (e) => { f.note = e.target.value; });
+  document.getElementById('add-save-btn').addEventListener('click', saveNewTransaction);
+}
+
+function saveNewTransaction() {
+  const f = ui.addForm;
+  const amount = parseFloat(String(f.amount).replace(',', '.'));
+  if (!amount || amount <= 0) {
+    showToast('Pon un importe mayor que 0 €');
+    const inp = document.getElementById('add-amount');
+    if (inp) inp.focus();
+    return;
+  }
+
+  let subconcept = f.subconcept;
+  if (subconcept === '__custom__') {
+    subconcept = (f.customSub || '').trim() || getCat(f.categoryId).name;
+    if (!state.customSubconcepts[f.categoryId]) state.customSubconcepts[f.categoryId] = [];
+    if (!state.customSubconcepts[f.categoryId].includes(subconcept)) {
+      state.customSubconcepts[f.categoryId].push(subconcept);
+    }
+  }
+
+  const txDate = f.date || todayStr();
+  const newTx = {
+    id: uid(),
+    type: f.type,
+    categoryId: f.categoryId,
+    subconcept,
+    amount,
+    date: txDate,
+    recurring: !!f.recurring,
+    note: (f.note || '').trim()
+  };
+
+  state.transactions.push(newTx);
+  state.lastUsed = { type: f.type, categoryId: f.categoryId, subconcept };
+  saveState();
+
+  ui.currentMonth = txDate.slice(0, 7);
+  ui.addForm.amount = '';
+  ui.addForm.note = '';
+  ui.addForm.customSub = '';
+  ui.addForm.subconcept = subconcept;
+
+  switchTab('home');
+  showToast(`Guardado · ${formatMoney(amount)}`, 'Deshacer', () => {
+    state.transactions = state.transactions.filter(t => t.id !== newTx.id);
+    saveState();
+    renderActiveView();
+  });
+}
+
+// ==========================================================
+// VIEW 4: EVOLUCIÓN, APRENDIZAJE Y AJUSTES
+// ==========================================================
+function renderHistory() {
+  const el = document.getElementById('view-history');
+  const months = [];
+  for (let i = -5; i <= 0; i++) months.push(shiftMonthKey(ui.currentMonth, i));
+  const series = months.map(mk => ({ mk, ...getMonthTotals(mk) }));
+  const maxVal = Math.max(100, ...series.flatMap(s => [s.income, s.expense, s.savings]));
+  const totalSavedAll = state.transactions.filter(t => t.type === 'savings').reduce((s, t) => s + Number(t.amount), 0);
+
+  const habits = computeLearnedHabits(ui.currentMonth);
+  const pending = habits.filter(h => !h.addedThisMonth);
+  const settingsOpen = ui.openCats.has('__settings__');
+
+  const themeLabels = { auto: 'Automático', light: 'Claro', dark: 'Oscuro' };
+
+  el.innerHTML = `
+    <div class="glass-card">
+      <div class="section-head" style="padding:0 0 6px">
+        <span class="section-title">Últimos 6 meses</span>
+        <span class="pill-tag" style="background:var(--green-soft); color:var(--green)">Ahorrado: ${formatMoney(totalSavedAll)}</span>
+      </div>
+      <div class="chart-bars">
+        ${series.map(s => {
+          const incH = Math.round((s.income / maxVal) * 100);
+          const expH = Math.round((s.expense / maxVal) * 100);
+          const savH = Math.round((s.savings / maxVal) * 100);
+          return `
+            <button class="chart-col ${s.mk === ui.currentMonth ? 'selected' : ''}" data-pick-month="${s.mk}">
+              <div class="chart-stack">
+                <div class="chart-bar income" style="height:${incH}%"></div>
+                <div class="chart-bar expense" style="height:${expH}%"></div>
+                <div class="chart-bar savings" style="height:${savH}%"></div>
+              </div>
+              <span class="chart-lbl">${MONTHS_SHORT[parseMonthKey(s.mk).month]}</span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+      <div class="hero-legend" style="justify-content:center; color:var(--text-secondary)">
+        <span><i class="dot" style="background:#34D399"></i>Ingresos</span>
+        <span><i class="dot" style="background:#0A84FF"></i>Gastos</span>
+        <span><i class="dot" style="background:#818CF8"></i>Ahorro / Inv.</span>
+      </div>
+    </div>
+
+    <div class="section-head">
+      <span class="section-title">Aprendido de tu mes a mes</span>
+      ${pending.length ? `<button class="section-link" id="add-all-pending">Añadir pendientes (${pending.length})</button>` : ''}
+    </div>
+
+    <div class="glass-card compact">
+      ${habits.length ? habits.map(h => {
+        const cat = getCat(h.categoryId);
+        return `
+          <div class="learned-row">
+            ${renderIconBox(cat, 'sm')}
+            <div class="tx-info">
+              <div class="tx-title">${escapeHtml(h.subconcept)}</div>
+              <div class="tx-meta">${cat.name} · ~${formatMoney(h.suggestedAmount)}/mes</div>
+            </div>
+            <button class="mini-pill-btn ${h.addedThisMonth ? 'done' : ''}" data-habit-key="${escapeHtml(h.key)}" ${h.addedThisMonth ? 'disabled' : ''}>
+              ${h.addedThisMonth ? 'Listo' : '+ Añadir'}
+            </button>
+          </div>
+        `;
+      }).join('') : `
+        <div class="empty-state" style="padding:14px 8px">
+          <p>En cuanto repitas gastos en 2 meses distintos o los marques como <strong>Habitual</strong>, aparecerán aquí.</p>
+        </div>
+      `}
+    </div>
+
+    <div class="cat-card ${settingsOpen ? 'open' : ''}" id="settings-card">
+      <button class="cat-head" id="settings-toggle" aria-expanded="${settingsOpen}">
+        <div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('settings', 18)}</div>
+        <div class="cat-meta">
+          <div class="cat-name">Ajustes y datos</div>
+          <div class="cat-count">Tema, apartados propios y copia</div>
+        </div>
+        <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
+      </button>
+      <div class="cat-body-wrap">
+        <div class="cat-body-inner">
+          <div class="cat-body">
+            <div class="setting-row">
+              <div><div class="setting-title">Apariencia</div><div class="setting-desc">Modo claro, oscuro o del sistema</div></div>
+              <button class="mini-pill-btn" id="btn-theme">${themeLabels[state.theme]}</button>
+            </div>
+            <div class="setting-row">
+              <div><div class="setting-title">Nuevo apartado</div><div class="setting-desc">Crea una categoría personalizada</div></div>
+              <button class="mini-pill-btn" id="btn-new-cat">+ Crear</button>
+            </div>
+            <div class="setting-row">
+              <div><div class="setting-title">Copia JSON</div><div class="setting-desc">Guarda o restaura tus datos</div></div>
+              <div style="display:flex; gap:6px">
+                <button class="mini-pill-btn" id="btn-export-json">Exportar</button>
+                <button class="mini-pill-btn" id="btn-import-json">Importar</button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div><div class="setting-title">Excel / CSV</div><div class="setting-desc">Descarga tus movimientos</div></div>
+              <button class="mini-pill-btn" id="btn-export-csv">CSV</button>
+            </div>
+            <div class="setting-row">
+              <div><div class="setting-title">${state.isDemoData ? 'Empezar de cero' : 'Borrar datos'}</div><div class="setting-desc">${state.isDemoData ? 'Quita el ejemplo inicial' : 'Elimina todos tus apuntes'}</div></div>
+              <button class="mini-pill-btn danger" id="btn-clear-all">Limpiar</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  el.querySelectorAll('.chart-col').forEach(btn => {
+    btn.addEventListener('click', () => {
+      ui.currentMonth = btn.dataset.pickMonth;
+      renderHeader();
+      renderHistory();
+    });
+  });
+
+  el.querySelectorAll('.learned-row .mini-pill-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const h = habits.find(x => x.key === btn.dataset.habitKey);
+      if (h && !h.addedThisMonth) addHabitTransaction(h);
+    });
+  });
+
+  const addAll = document.getElementById('add-all-pending');
+  if (addAll) {
+    addAll.addEventListener('click', () => {
+      const ids = [];
+      for (const h of pending) {
+        const tx = {
+          id: uid(), type: h.type, categoryId: h.categoryId, subconcept: h.subconcept,
+          amount: h.suggestedAmount, date: `${ui.currentMonth}-01`, recurring: true, note: ''
+        };
+        state.transactions.push(tx);
+        ids.push(tx.id);
+      }
+      saveState();
+      renderHistory();
+      showToast(`Añadidos ${ids.length} pendientes`, 'Deshacer', () => {
+        const s = new Set(ids);
+        state.transactions = state.transactions.filter(t => !s.has(t.id));
+        saveState();
+        renderActiveView();
+      });
+    });
+  }
+
+  document.getElementById('settings-toggle').addEventListener('click', () => {
+    const card = document.getElementById('settings-card');
+    if (ui.openCats.has('__settings__')) { ui.openCats.delete('__settings__'); card.classList.remove('open'); }
+    else { ui.openCats.add('__settings__'); card.classList.add('open'); }
+  });
+
+  document.getElementById('btn-theme').addEventListener('click', () => {
+    openBubblePicker({
+      title: 'Apariencia',
+      selected: state.theme,
+      options: [
+        { value: 'auto', label: 'Automático', sub: 'Igual que tu teléfono' },
+        { value: 'light', label: 'Claro', sub: 'Cristal luminoso' },
+        { value: 'dark', label: 'Oscuro', sub: 'Cristal nocturno' }
+      ],
+      onSelect: (val) => {
+        state.theme = val;
+        applyTheme();
+        saveState();
+        renderHistory();
+      }
+    });
+  });
+
+  document.getElementById('btn-new-cat').addEventListener('click', openNewCategorySheet);
+  document.getElementById('btn-export-json').addEventListener('click', exportJson);
+  document.getElementById('btn-export-csv').addEventListener('click', exportCsv);
+  document.getElementById('btn-import-json').addEventListener('click', () => document.getElementById('import-file-input').click());
+  document.getElementById('btn-clear-all').addEventListener('click', () => {
+    if (confirm('¿Quieres borrar todos los movimientos para empezar de cero?')) {
+      state.transactions = [];
+      state.isDemoData = false;
+      saveState();
+      renderActiveView();
+      showToast('Todo limpio');
+    }
+  });
+}
+
+// ==========================================================
+// SHEETS: EDIT TX, MONTH PICKER, NEW CATEGORY
+// ==========================================================
+function openEditTxSheet(txId) {
+  const tx = state.transactions.find(t => t.id === txId);
+  if (!tx) return;
+  const cat = getCat(tx.categoryId);
+  let draftSub = tx.subconcept || cat.name;
+  let draftRec = !!tx.recurring;
+
+  const draw = () => {
+    openSheet('Editar movimiento', `
+      <div class="bubble-grid">
+        <div class="bubble-trigger">
+          <div class="bt-left">${renderIconBox(cat, 'sm')}<span class="bt-value">${escapeHtml(cat.name)}</span></div>
+          <input type="number" step="0.01" inputmode="decimal" id="edit-amount" class="bt-input" style="font-size:20px; font-weight:700; color:var(--accent)" value="${tx.amount}">
+        </div>
+        <button class="bubble-trigger" id="edit-pick-sub">
+          <div><span class="bt-caption">Concepto</span><span class="bt-value">${escapeHtml(draftSub)}</span></div>
+          <span class="bt-chip">Cambiar ${iconSvg('chevron', 13, 2.5)}</span>
+        </button>
+        <button class="bubble-trigger" id="edit-pick-rec">
+          <div><span class="bt-caption">Frecuencia</span><span class="bt-value">${draftRec ? 'Habitual · cada mes' : 'Solo esta vez'}</span></div>
+          <span class="bt-chip">Cambiar ${iconSvg('chevron', 13, 2.5)}</span>
+        </button>
+        <div class="bubble-trigger">
+          <span class="bt-caption">Fecha</span>
+          <input type="date" id="edit-date" class="bt-input" style="color:var(--accent); font-weight:600" value="${escapeHtml(tx.date)}">
+        </div>
+        <div class="bubble-trigger">
+          <span class="bt-caption">Nota</span>
+          <input type="text" id="edit-note" class="bt-input" placeholder="Opcional" value="${escapeHtml(tx.note || '')}">
+        </div>
+      </div>
+      <button class="primary-btn" id="edit-save">Guardar cambios</button>
+      <button class="primary-btn danger" id="edit-delete">Eliminar movimiento</button>
+    `, (body) => {
+      body.querySelector('#edit-pick-sub').addEventListener('click', () => {
+        const subs = [...new Set([draftSub, ...getSubconceptsForCat(tx.categoryId)])];
+        openBubblePicker({
+          title: 'Concepto', selected: draftSub, chips: true,
+          options: subs.map(s => ({ value: s, label: s })),
+          onSelect: (val) => { draftSub = val; draw(); }
+        });
+      });
+      body.querySelector('#edit-pick-rec').addEventListener('click', () => {
+        openBubblePicker({
+          title: 'Frecuencia', selected: draftRec ? '1' : '0',
+          options: [
+            { value: '0', label: 'Solo esta vez' },
+            { value: '1', label: 'Habitual · cada mes' }
+          ],
+          onSelect: (val) => { draftRec = val === '1'; draw(); }
+        });
+      });
+      body.querySelector('#edit-save').addEventListener('click', () => {
+        const val = parseFloat(String(body.querySelector('#edit-amount').value).replace(',', '.'));
+        if (!val || val <= 0) { showToast('Importe no válido'); return; }
+        tx.amount = val;
+        tx.subconcept = draftSub;
+        tx.date = body.querySelector('#edit-date').value || tx.date;
+        tx.recurring = draftRec;
+        tx.note = body.querySelector('#edit-note').value.trim();
+        saveState();
+        closeSheet();
+        renderActiveView();
+        showToast('Actualizado');
+      });
+      body.querySelector('#edit-delete').addEventListener('click', () => {
+        const backup = { ...tx };
+        state.transactions = state.transactions.filter(t => t.id !== txId);
+        saveState();
+        closeSheet();
+        renderActiveView();
+        showToast('Eliminado', 'Deshacer', () => {
+          state.transactions.push(backup);
+          saveState();
+          renderActiveView();
+        });
+      });
+    });
+  };
+  draw();
+}
+
+function openMonthPicker() {
+  ui.pickerYear = parseMonthKey(ui.currentMonth).year;
+  const draw = () => {
+    openSheet('Elegir mes', `
+      <div class="year-bar">
+        <button id="yr-prev" style="padding:4px 12px">‹</button>
+        <span>${ui.pickerYear}</span>
+        <button id="yr-next" style="padding:4px 12px">›</button>
+      </div>
+      <div class="month-grid">
+        ${MONTHS_ES.map((name, idx) => {
+          const mk = `${ui.pickerYear}-${pad2(idx + 1)}`;
+          return `<button class="month-cell ${mk === ui.currentMonth ? 'active' : ''}" data-mk="${mk}">${name.slice(0, 3)}</button>`;
+        }).join('')}
+      </div>
+    `, (body) => {
+      body.querySelector('#yr-prev').addEventListener('click', () => { ui.pickerYear--; draw(); });
+      body.querySelector('#yr-next').addEventListener('click', () => { ui.pickerYear++; draw(); });
+      body.querySelectorAll('.month-cell').forEach(btn => {
+        btn.addEventListener('click', () => {
+          ui.currentMonth = btn.dataset.mk;
+          closeSheet();
+          renderHeader();
+          renderActiveView();
+        });
+      });
+    });
+  };
+  draw();
+}
+
+function openNewCategorySheet() {
+  let type = 'expense';
+  let icon = 'star';
+  const typeNames = { expense: 'Gasto', savings: 'Ahorro / Inversión', income: 'Ingreso' };
+
+  const draw = () => {
+    openSheet('Nuevo apartado', `
+      <div class="bubble-grid">
+        <button class="bubble-trigger" id="nc-pick-type">
+          <div><span class="bt-caption">Tipo</span><span class="bt-value">${typeNames[type]}</span></div>
+          <span class="bt-chip">Cambiar ${iconSvg('chevron', 13, 2.5)}</span>
+        </button>
+        <button class="bubble-trigger" id="nc-pick-icon">
+          <div class="bt-left">
+            <div class="icon-box sm" style="background:rgba(0,122,255,0.12); color:var(--accent)">${iconSvg(icon, 17)}</div>
+            <span class="bt-value">Icono</span>
+          </div>
+          <span class="bt-chip">Cambiar ${iconSvg('chevron', 13, 2.5)}</span>
+        </button>
+        <div class="bubble-trigger">
+          <input type="text" id="nc-name" class="bt-input" style="text-align:left" placeholder="Nombre (ej. Mascota, Viajes…)">
+        </div>
+      </div>
+      <button class="primary-btn" id="nc-save">Crear apartado</button>
+    `, (body) => {
+      body.querySelector('#nc-pick-type').addEventListener('click', () => {
+        openBubblePicker({
+          title: 'Tipo', selected: type,
+          options: [
+            { value: 'expense', label: 'Gasto' },
+            { value: 'savings', label: 'Ahorro / Inversión' },
+            { value: 'income', label: 'Ingreso' }
+          ],
+          onSelect: (v) => { type = v; draw(); }
+        });
+      });
+      body.querySelector('#nc-pick-icon').addEventListener('click', () => {
+        const iconList = ['star', 'heart', 'bolt', 'car', 'gift', 'home', 'dumbbell', 'shirt', 'cart', 'tag'];
+        openBubblePicker({
+          title: 'Elige icono', selected: icon, chips: true,
+          options: iconList.map(k => ({ value: k, label: k })),
+          onSelect: (v) => { icon = v; draw(); }
+        });
+      });
+      body.querySelector('#nc-save').addEventListener('click', () => {
+        const name = body.querySelector('#nc-name').value.trim();
+        if (!name) { showToast('Escribe un nombre'); return; }
+        state.categories.push({
+          id: 'cat_' + uid(), type, name, icon,
+          color: '#007AFF', bg: 'rgba(0,122,255,0.12)',
+          subconcepts: [name, 'Otro'], defaultAmounts: [15, 30, 50, 100]
+        });
+        saveState();
+        closeSheet();
+        renderActiveView();
+        showToast(`Apartado "${name}" creado`);
+      });
+    });
+  };
+  draw();
+}
+
+// ==========================================================
+// IMPORT / EXPORT
+// ==========================================================
+function downloadFile(content, filename, mime) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function exportJson() {
+  downloadFile(JSON.stringify(state, null, 2), `cuentas-copia-${todayStr()}.json`, 'application/json');
+  showToast('Copia JSON descargada');
+}
+function exportCsv() {
+  const header = 'Fecha,Tipo,Categoría,Concepto,Importe (€),Habitual,Nota\n';
+  const rows = state.transactions.slice().sort((a, b) => (a.date || '').localeCompare(b.date || '')).map(t => {
+    const cat = getCat(t.categoryId);
+    const tipo = t.type === 'income' ? 'Ingreso' : t.type === 'savings' ? 'Ahorro/Inv' : 'Gasto';
+    return [t.date, tipo, `"${cat.name}"`, `"${(t.subconcept || '')}"`, String(t.amount).replace('.', ','), t.recurring ? 'Sí' : 'No', `"${(t.note || '')}"`].join(',');
+  });
+  downloadFile('\uFEFF' + header + rows.join('\n'), `cuentas-${todayStr()}.csv`, 'text/csv;charset=utf-8');
+  showToast('CSV descargado');
+}
+function handleImportFile(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const data = JSON.parse(String(reader.result));
+      if (!Array.isArray(data.transactions)) throw new Error();
+      state = { ...state, ...data, categories: normalizeCategories(data.categories || DEFAULT_CATEGORIES) };
+      saveState(); applyTheme(); renderActiveView();
+      showToast('Copia importada');
+    } catch { showToast('Archivo no válido'); }
+  };
+  reader.readAsText(file);
+  e.target.value = '';
+}
+
+// ==========================================================
+// INIT
+// ==========================================================
+function init() {
+  loadState();
+
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  });
+
+  document.getElementById('fab-add').addEventListener('click', () => {
+    if (ui.activeTab === 'add') switchTab(ui.prevTab || 'home');
+    else switchTab('add');
+  });
+
+  document.getElementById('month-prev').addEventListener('click', () => {
+    ui.currentMonth = shiftMonthKey(ui.currentMonth, -1);
+    renderHeader(); renderActiveView();
+  });
+  document.getElementById('month-next').addEventListener('click', () => {
+    ui.currentMonth = shiftMonthKey(ui.currentMonth, 1);
+    renderHeader(); renderActiveView();
+  });
+
+  document.getElementById('month-picker-btn').addEventListener('click', openMonthPicker);
+  document.getElementById('bubble-backdrop').addEventListener('click', closeBubblePicker);
+  document.getElementById('sheet-backdrop').addEventListener('click', closeSheet);
+  document.getElementById('sheet-close').addEventListener('click', closeSheet);
+  document.getElementById('import-file-input').addEventListener('change', handleImportFile);
+
+  if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+
+  renderHeader();
+  renderHome();
+}
+
+document.addEventListener('DOMContentLoaded', init);
