@@ -1071,7 +1071,6 @@ function renderAdd() {
   const freqLabel = f.recurring ? 'Habitual · cada mes' : 'Solo esta vez';
   const conceptLabel = f.subconcept === '__custom__' ? 'Nuevo concepto' : (f.subconcept || 'Elegir');
 
-  const visibleHabits = habits.filter(h => !h.skippedThisMonth);
   el.innerHTML = `
     <div class="segmented" role="tablist">
       <button class="seg-btn ${f.type === 'expense' ? 'active' : ''}" data-type="expense">Gasto</button>
@@ -1331,7 +1330,6 @@ function renderGoals() {
   const totalTarget = state.goals.reduce((s, g) => s + (Number(g.target) || 0), 0);
   const globalPct = totalTarget > 0 ? Math.min(100, Math.round((totalSaved / totalTarget) * 100)) : 0;
 
-  const visibleHabits = habits.filter(h => !h.skippedThisMonth);
   el.innerHTML = `
     <div class="hero-card">
       <div class="hero-inner">
@@ -1533,7 +1531,6 @@ function renderHistory() {
   const settingsOpen = ui.openCats.has('__settings__');
   const themeLabels = { auto: 'Automático', light: 'Claro', dark: 'Oscuro' };
 
-  const visibleHabits = habits.filter(h => !h.skippedThisMonth);
   el.innerHTML = `
     <div class="filter-bar">
       <button class="filter-pill ${flt.type !== 'all' ? 'active' : ''}" id="flt-type">${iconSvg('filter', 13, 2.4)} ${typeLabels[flt.type]}</button>
