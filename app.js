@@ -104,6 +104,13 @@ const DEFAULT_CATEGORIES = [
     defaultAmounts: [15, 30, 50, 65]
   },
   {
+    id: 'gasto_ahorros', type: 'expense', name: 'Gasto ahorros', icon: 'bolt',
+    color: '#D97706', bg: 'rgba(217, 119, 6, 0.13)',
+    subconcepts: ['Retirada ahorro', 'Imprevisto', 'Compra grande', 'Obra / Casa', 'Viaje'],
+    defaultAmounts: [100, 250, 500, 1000],
+    fromSavings: true
+  },
+  {
     id: 'otros', type: 'expense', name: 'Otros', icon: 'tag',
     color: '#64748B', bg: 'var(--slate-soft)',
     subconcepts: ['Varios', 'Regalo', 'Salud / Farmacia'],
@@ -225,6 +232,7 @@ let state = {
   goals: structuredClone(DEFAULT_GOALS),
   transactions: [],
   customSubconcepts: {},
+  skippedHabits: {}, // { 'YYYY-MM': ['habitKey', ...] }
   lastUsed: { type: 'expense', categoryId: 'casa', subconcept: 'Aporte mensual' },
   isDemoData: false
 };
@@ -253,6 +261,7 @@ let ui = {
   pickerYear: new Date().getFullYear(),
   bubbleOpen: false,
   sheetOpen: false,
+  sheetOnDone: null,
   toastTimer: null
 };
 
@@ -285,6 +294,14 @@ function normalizeCategories(cats) {
     if (nomIdx >= 0) normalized.splice(nomIdx + 1, 0, structuredClone(extraDef));
     else normalized.push(structuredClone(extraDef));
   }
+  if (!normalized.some(c => c.id === 'gasto_ahorros')) {
+    const gaDef = mapById.get('gasto_ahorros');
+    const othIdx = normalized.findIndex(c => c.id === 'otros');
+    if (othIdx >= 0) normalized.splice(othIdx, 0, structuredClone(gaDef));
+    else normalized.push(structuredClone(gaDef));
+  }
+  const ga = normalized.find(c => c.id === 'gasto_ahorros');
+  if (ga) ga.fromSavings = true;
   return normalized;
 }
 
@@ -348,10 +365,18 @@ function getGoal(id) {
 function getGoalSaved(goalId) {
   const g = getGoal(goalId);
   if (!g) return 0;
-  const fromTx = state.transactions
-    .filter(t => t.type === 'savings' && t.goalId === goalId)
-    .reduce((s, t) => s + (Number(t.amount) || 0), 0);
-  return (Number(g.initialSaved) || 0) + fromTx;
+  let delta = 0;
+  for (const t of state.transactions) {
+    if (t.goalId !== goalId) continue;
+    const amt = Number(t.amount) || 0;
+    if (t.type === 'savings') delta += amt;
+    else if (t.categoryId === 'gasto_ahorros') delta -= amt;
+  }
+  return (Number(g.initialSaved) || 0) + delta;
+}
+function isFromSavingsCat(catId) {
+  const c = getCat(catId);
+  return !!(c && (c.fromSavings || c.id === 'gasto_ahorros'));
 }
 function getCatsByType(type) {
   return state.categories.filter(c => c.type === type);
@@ -370,14 +395,38 @@ function getMonthTx(monthKey) {
 }
 function getMonthTotals(monthKey) {
   const list = getMonthTx(monthKey);
-  let income = 0, expense = 0, savings = 0;
+  let income = 0, expense = 0, savings = 0, spentFromSavings = 0;
   for (const t of list) {
     const amt = Number(t.amount) || 0;
     if (t.type === 'income') income += amt;
     else if (t.type === 'savings') savings += amt;
+    else if (isFromSavingsCat(t.categoryId)) spentFromSavings += amt;
     else expense += amt;
   }
-  return { income, expense, savings, balance: income - expense - savings };
+  return {
+    income,
+    expense,
+    savings: savings - spentFromSavings,
+    grossSavings: savings,
+    spentFromSavings,
+    balance: income - expense - savings
+  };
+}
+
+function isHabitSkipped(monthKey, habitKey) {
+  const list = state.skippedHabits && state.skippedHabits[monthKey];
+  return Array.isArray(list) && list.includes(habitKey);
+}
+function toggleSkipHabit(monthKey, habitKey, skip) {
+  if (!state.skippedHabits) state.skippedHabits = {};
+  const list = Array.isArray(state.skippedHabits[monthKey]) ? state.skippedHabits[monthKey] : [];
+  if (skip) {
+    if (!list.includes(habitKey)) list.push(habitKey);
+    state.skippedHabits[monthKey] = list;
+  } else {
+    state.skippedHabits[monthKey] = list.filter(k => k !== habitKey);
+  }
+  saveState();
 }
 
 // ==========================================================
@@ -414,11 +463,19 @@ function computeLearnedHabits(targetMonth) {
     for (const [val, cnt] of freq.entries()) {
       if (cnt >= best) { best = cnt; suggestedAmount = val; }
     }
-    habits.push({ ...g, suggestedAmount, monthCount: g.months.size, addedThisMonth: currentKeys.has(g.key) });
+    habits.push({
+      ...g,
+      suggestedAmount,
+      monthCount: g.months.size,
+      addedThisMonth: currentKeys.has(g.key),
+      skippedThisMonth: isHabitSkipped(targetMonth, g.key)
+    });
   }
 
   return habits.sort((a, b) => {
-    if (a.addedThisMonth !== b.addedThisMonth) return a.addedThisMonth ? 1 : -1;
+    const aDone = a.addedThisMonth || a.skippedThisMonth;
+    const bDone = b.addedThisMonth || b.skippedThisMonth;
+    if (aDone !== bDone) return aDone ? 1 : -1;
     if (a.explicitRecurring !== b.explicitRecurring) return a.explicitRecurring ? -1 : 1;
     return b.monthCount - a.monthCount;
   });
@@ -540,11 +597,12 @@ function showToast(msg, actionLabel, onAction) {
 
 function hideToast() { document.getElementById('toast').classList.remove('show'); }
 
-function openSheet(title, html, onReady) {
+function openSheet(title, html, onReady, onDone = null) {
   const backdrop = document.getElementById('sheet-backdrop');
   const sheet = document.getElementById('bottom-sheet');
   document.getElementById('sheet-title').textContent = title;
   document.getElementById('sheet-body').innerHTML = html;
+  ui.sheetOnDone = onDone;
   backdrop.hidden = false;
   sheet.hidden = false;
   requestAnimationFrame(() => {
@@ -555,7 +613,13 @@ function openSheet(title, html, onReady) {
   if (onReady) onReady(document.getElementById('sheet-body'));
 }
 
-function closeSheet() {
+function closeSheet(triggerDone = false) {
+  if (triggerDone && typeof ui.sheetOnDone === 'function') {
+    const fn = ui.sheetOnDone;
+    const result = fn();
+    if (result === false) return; // validación fallida, mantenemos abierto
+  }
+  ui.sheetOnDone = null;
   const backdrop = document.getElementById('sheet-backdrop');
   const sheet = document.getElementById('bottom-sheet');
   backdrop.classList.remove('open');
@@ -632,6 +696,7 @@ function renderHome() {
     ? 'Sin movimientos'
     : totals.balance >= 0 ? 'En positivo' : 'Por encima';
 
+  const visibleHabits = habits.filter(h => !h.skippedThisMonth);
   el.innerHTML = `
     <div class="hero-card">
       <div class="hero-inner">
@@ -667,13 +732,13 @@ function renderHome() {
       </div>
     </div>
 
-      ${habits.length ? `
+    ${visibleHabits.length ? `
       <div class="section-head">
         <span class="section-title">Habituales y pendientes</span>
-        <button class="section-link" id="home-see-habits">Ver todos</button>
+        <button class="section-link" id="home-see-habits">Gestionar</button>
       </div>
       <div class="bubble-strip">
-        ${habits.slice(0, 6).map(h => {
+        ${visibleHabits.slice(0, 6).map(h => {
           const cat = getCat(h.categoryId);
           const isVar = !!cat.variableMonthly;
           return `
@@ -720,6 +785,7 @@ function renderHome() {
   el.querySelectorAll('.tx-row').forEach(row => {
     row.addEventListener('click', () => openEditTxSheet(row.dataset.txId));
   });
+  bindSwipeHandlers(el);
 
   const seeAll = document.getElementById('home-see-all');
   if (seeAll) seeAll.addEventListener('click', () => switchTab('categories'));
@@ -729,25 +795,114 @@ function renderHome() {
 
 function renderTxRow(t, compact = false) {
   const cat = getCat(t.categoryId);
+  const fromSav = isFromSavingsCat(t.categoryId);
   const sign = t.type === 'income' ? '+' : t.type === 'savings' ? '→ ' : '−';
   const day = (t.date || '').slice(8, 10);
   const mIdx = Number((t.date || '').slice(5, 7)) - 1;
   const dateLabel = day && mIdx >= 0 ? `${Number(day)} ${MONTHS_SHORT[mIdx]}` : '';
-  const metaParts = [cat.name, dateLabel, t.note].filter(Boolean);
+  const goalName = t.goalId && getGoal(t.goalId) ? getGoal(t.goalId).name : '';
+  const metaParts = [cat.name, goalName, dateLabel, t.note].filter(Boolean);
 
   return `
-    <button class="tx-row ${compact ? 'compact' : ''}" data-tx-id="${t.id}">
-      ${compact ? '' : renderIconBox(cat, 'sm')}
-      <div class="tx-info">
-        <div class="tx-title">
-          <span>${escapeHtml(t.subconcept || cat.name)}</span>
-          ${t.recurring ? '<span class="pill-tag">Fijo</span>' : ''}
-        </div>
-        <div class="tx-meta">${escapeHtml(metaParts.join(' · '))}</div>
+    <div class="swipe-wrap ${compact ? 'compact' : ''}" data-swipe-id="${t.id}">
+      <div class="swipe-bg" aria-hidden="true"><span>Eliminar</span><span>Eliminar</span></div>
+      <div class="swipe-fg">
+        <button class="tx-row ${compact ? 'compact' : ''}" data-tx-id="${t.id}">
+          ${compact ? '' : renderIconBox(cat, 'sm')}
+          <div class="tx-info">
+            <div class="tx-title">
+              <span>${escapeHtml(t.subconcept || cat.name)}</span>
+              ${t.recurring ? '<span class="pill-tag">Fijo</span>' : ''}
+              ${fromSav ? '<span class="pill-tag" style="background:var(--orange-soft); color:var(--orange)">− Ahorros</span>' : ''}
+            </div>
+            <div class="tx-meta">${escapeHtml(metaParts.join(' · '))}</div>
+          </div>
+          <div class="tx-amount ${t.type}">${sign}${formatMoney(t.amount)}</div>
+        </button>
       </div>
-      <div class="tx-amount ${t.type}">${sign}${formatMoney(t.amount)}</div>
-    </button>
+    </div>
   `;
+}
+
+function bindSwipeHandlers(container) {
+  if (!container) return;
+  container.querySelectorAll('.swipe-wrap').forEach(wrap => {
+    const fg = wrap.querySelector('.swipe-fg');
+    const txId = wrap.dataset.swipeId;
+    let startX = 0, startY = 0, dx = 0, tracking = false, horizontal = false, didSwipe = false;
+
+    fg.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1) return;
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      dx = 0; tracking = true; horizontal = false; didSwipe = false;
+    }, { passive: true });
+
+    fg.addEventListener('touchmove', (e) => {
+      if (!tracking) return;
+      const curX = e.touches[0].clientX;
+      const curY = e.touches[0].clientY;
+      const mx = curX - startX;
+      const my = curY - startY;
+      if (!horizontal) {
+        if (Math.abs(mx) > 10 && Math.abs(mx) > Math.abs(my) * 1.2) {
+          horizontal = true;
+          wrap.classList.add('swiping');
+        } else if (Math.abs(my) > 10) {
+          tracking = false;
+          return;
+        }
+      }
+      if (horizontal) {
+        dx = mx;
+        fg.style.transform = `translate3d(${dx}px, 0, 0)`;
+        didSwipe = Math.abs(dx) > 14;
+      }
+    }, { passive: true });
+
+    const finish = () => {
+      if (!tracking) return;
+      tracking = false;
+      wrap.classList.remove('swiping');
+      if (horizontal && Math.abs(dx) > 92) {
+        const dir = dx > 0 ? 1 : -1;
+        fg.style.transform = `translate3d(${dir * 420}px, 0, 0)`;
+        wrap.style.maxHeight = `${wrap.offsetHeight}px`;
+        requestAnimationFrame(() => wrap.classList.add('removing'));
+        setTimeout(() => deleteTransactionById(txId), 190);
+      } else {
+        fg.style.transform = 'translate3d(0, 0, 0)';
+      }
+      if (didSwipe) {
+        wrap.dataset.justSwiped = '1';
+        setTimeout(() => { delete wrap.dataset.justSwiped; }, 220);
+      }
+      horizontal = false;
+    };
+
+    fg.addEventListener('touchend', finish, { passive: true });
+    fg.addEventListener('touchcancel', finish, { passive: true });
+
+    const btn = wrap.querySelector('.tx-row');
+    if (btn) {
+      btn.addEventListener('click', (e) => {
+        if (wrap.dataset.justSwiped) { e.stopImmediatePropagation(); e.preventDefault(); }
+      }, true);
+    }
+  });
+}
+
+function deleteTransactionById(txId) {
+  const backup = state.transactions.find(t => t.id === txId);
+  if (!backup) return;
+  state.transactions = state.transactions.filter(t => t.id !== txId);
+  saveState();
+  renderActiveView();
+  showToast(`Eliminado ${backup.subconcept || ''}`.trim(), 'Deshacer', () => {
+    state.transactions.push(backup);
+    saveState();
+    renderActiveView();
+  });
 }
 
 function addHabitTransaction(habit) {
@@ -883,6 +1038,7 @@ function renderCategories() {
   el.querySelectorAll('.tx-row').forEach(row => {
     row.addEventListener('click', (e) => { e.stopPropagation(); openEditTxSheet(row.dataset.txId); });
   });
+  bindSwipeHandlers(el);
 
   el.querySelectorAll('.bubble-inline-btn').forEach(btn => {
     btn.addEventListener('click', (e) => {
@@ -915,6 +1071,7 @@ function renderAdd() {
   const freqLabel = f.recurring ? 'Habitual · cada mes' : 'Solo esta vez';
   const conceptLabel = f.subconcept === '__custom__' ? 'Nuevo concepto' : (f.subconcept || 'Elegir');
 
+  const visibleHabits = habits.filter(h => !h.skippedThisMonth);
   el.innerHTML = `
     <div class="segmented" role="tablist">
       <button class="seg-btn ${f.type === 'expense' ? 'active' : ''}" data-type="expense">Gasto</button>
@@ -979,12 +1136,12 @@ function renderAdd() {
         <span class="bt-chip">Cambiar ${iconSvg('chevron', 13, 2.5)}</span>
       </button>
 
-      ${f.type === 'savings' ? `
+      ${f.type === 'savings' || isFromSavingsCat(f.categoryId) ? `
         <button class="bubble-trigger" id="pick-goal">
           <div class="bt-left">
             <div class="icon-box sm" style="background:var(--indigo-soft); color:var(--indigo)">${iconSvg('target', 16)}</div>
             <div>
-              <span class="bt-caption">Objetivo de ahorro</span>
+              <span class="bt-caption">${isFromSavingsCat(f.categoryId) ? 'Restar de objetivo' : 'Objetivo de ahorro'}</span>
               <span class="bt-value">${escapeHtml(f.goalId && getGoal(f.goalId) ? getGoal(f.goalId).name : 'Ahorro general')}</span>
             </div>
           </div>
@@ -1139,7 +1296,7 @@ function saveNewTransaction() {
     type: f.type,
     categoryId: f.categoryId,
     subconcept,
-    goalId: f.type === 'savings' ? (f.goalId || '') : '',
+    goalId: (f.type === 'savings' || isFromSavingsCat(f.categoryId)) ? (f.goalId || '') : '',
     amount,
     date: txDate,
     recurring: !!f.recurring,
@@ -1174,6 +1331,7 @@ function renderGoals() {
   const totalTarget = state.goals.reduce((s, g) => s + (Number(g.target) || 0), 0);
   const globalPct = totalTarget > 0 ? Math.min(100, Math.round((totalSaved / totalTarget) * 100)) : 0;
 
+  const visibleHabits = habits.filter(h => !h.skippedThisMonth);
   el.innerHTML = `
     <div class="hero-card">
       <div class="hero-inner">
@@ -1260,6 +1418,24 @@ function openGoalSheet(goalId) {
 
   const draw = () => {
     const bg = (colorChoices.find(c => c.value === color) || colorChoices[0]).bg;
+    const saveGoal = () => {
+      const body = document.getElementById('sheet-body');
+      const name = body.querySelector('#g-name').value.trim();
+      const target = parseFloat(String(body.querySelector('#g-target').value).replace(',', '.'));
+      const initialSaved = parseFloat(String(body.querySelector('#g-init').value).replace(',', '.')) || 0;
+      if (!name || !target || target <= 0) { showToast('Pon nombre y objetivo válido'); return false; }
+      const chosenBg = (colorChoices.find(c => c.value === color) || colorChoices[0]).bg;
+      if (existing) {
+        existing.name = name; existing.target = target; existing.initialSaved = initialSaved;
+        existing.icon = icon; existing.color = color; existing.bg = chosenBg;
+      } else {
+        state.goals.push({ id: 'goal_' + uid(), name, icon, color, bg: chosenBg, target, initialSaved });
+      }
+      saveState(); renderGoals();
+      showToast(existing ? 'Objetivo guardado' : `Meta "${name}" creada`);
+      return true;
+    };
+
     openSheet(existing ? 'Editar objetivo' : 'Nuevo objetivo', `
       <div class="bubble-grid">
         <div class="bubble-trigger">
@@ -1285,7 +1461,6 @@ function openGoalSheet(goalId) {
           <span class="bt-chip">${(colorChoices.find(c => c.value === color) || colorChoices[0]).label} ${iconSvg('chevron', 13, 2.5)}</span>
         </button>
       </div>
-      <button class="primary-btn" id="g-save">${existing ? 'Guardar cambios' : 'Crear objetivo'}</button>
       ${existing ? `<button class="primary-btn danger" id="g-del">Eliminar objetivo</button>` : ''}
     `, (body) => {
       body.querySelector('#g-pick-icon').addEventListener('click', () => {
@@ -1302,30 +1477,15 @@ function openGoalSheet(goalId) {
           onSelect: (v) => { color = v; draw(); }
         });
       });
-      body.querySelector('#g-save').addEventListener('click', () => {
-        const name = body.querySelector('#g-name').value.trim();
-        const target = parseFloat(String(body.querySelector('#g-target').value).replace(',', '.'));
-        const initialSaved = parseFloat(String(body.querySelector('#g-init').value).replace(',', '.')) || 0;
-        if (!name || !target || target <= 0) { showToast('Pon nombre y objetivo válido'); return; }
-        const chosenBg = (colorChoices.find(c => c.value === color) || colorChoices[0]).bg;
-        if (existing) {
-          existing.name = name; existing.target = target; existing.initialSaved = initialSaved;
-          existing.icon = icon; existing.color = color; existing.bg = chosenBg;
-        } else {
-          state.goals.push({ id: 'goal_' + uid(), name, icon, color, bg: chosenBg, target, initialSaved });
-        }
-        saveState(); closeSheet(); renderGoals();
-        showToast(existing ? 'Objetivo actualizado' : `Meta "${name}" creada`);
-      });
       const del = body.querySelector('#g-del');
       if (del) {
         del.addEventListener('click', () => {
           state.goals = state.goals.filter(x => x.id !== existing.id);
-          saveState(); closeSheet(); renderGoals();
+          saveState(); closeSheet(false); renderGoals();
           showToast('Objetivo eliminado');
         });
       }
-    });
+    }, saveGoal);
   };
   draw();
 }
@@ -1369,10 +1529,11 @@ function renderHistory() {
   const barColor = flt.type === 'income' ? '#34D399' : flt.type === 'savings' ? '#818CF8' : '#0A84FF';
 
   const habits = computeLearnedHabits(ui.currentMonth);
-  const pending = habits.filter(h => !h.addedThisMonth && !getCat(h.categoryId).variableMonthly);
+  const pending = habits.filter(h => !h.addedThisMonth && !h.skippedThisMonth && !getCat(h.categoryId).variableMonthly);
   const settingsOpen = ui.openCats.has('__settings__');
   const themeLabels = { auto: 'Automático', light: 'Claro', dark: 'Oscuro' };
 
+  const visibleHabits = habits.filter(h => !h.skippedThisMonth);
   el.innerHTML = `
     <div class="filter-bar">
       <button class="filter-pill ${flt.type !== 'all' ? 'active' : ''}" id="flt-type">${iconSvg('filter', 13, 2.4)} ${typeLabels[flt.type]}</button>
@@ -1449,11 +1610,18 @@ function renderHistory() {
             ${renderIconBox(cat, 'sm')}
             <div class="tx-info">
               <div class="tx-title">${escapeHtml(h.subconcept)}</div>
-              <div class="tx-meta">${cat.name} · ${isVar ? 'Variable cada mes' : `~${formatMoney(h.suggestedAmount)}/mes`}</div>
+              <div class="tx-meta">${cat.name} · ${h.skippedThisMonth ? 'Saltado este mes (0 €)' : (isVar ? 'Variable cada mes' : `~${formatMoney(h.suggestedAmount)}/mes`)}</div>
             </div>
-            <button class="mini-pill-btn ${h.addedThisMonth ? 'done' : ''}" data-habit-key="${escapeHtml(h.key)}" ${h.addedThisMonth ? 'disabled' : ''}>
-              ${h.addedThisMonth ? 'Listo' : (isVar ? 'Poner €' : '+ Añadir')}
-            </button>
+            ${h.addedThisMonth ? `
+              <button class="mini-pill-btn done" disabled>Listo</button>
+            ` : h.skippedThisMonth ? `
+              <button class="skip-pill" data-unskip-key="${escapeHtml(h.key)}">Restaurar</button>
+            ` : `
+              <div style="display:flex; gap:5px; align-items:center">
+                <button class="skip-pill" data-skip-key="${escapeHtml(h.key)}">No este mes</button>
+                <button class="mini-pill-btn" data-habit-key="${escapeHtml(h.key)}">${isVar ? 'Poner €' : '+'}</button>
+              </div>
+            `}
           </div>
         `;
       }).join('') : `
@@ -1545,10 +1713,24 @@ function renderHistory() {
   if (resetBtn) resetBtn.addEventListener('click', () => { flt.type = 'all'; flt.categoryId = 'all'; renderHistory(); });
 
   el.querySelectorAll('.tx-row').forEach(r => r.addEventListener('click', () => openEditTxSheet(r.dataset.txId)));
+  bindSwipeHandlers(el);
   el.querySelectorAll('.chart-col').forEach(btn => {
     btn.addEventListener('click', () => { ui.currentMonth = btn.dataset.pickMonth; renderHeader(); renderHistory(); });
   });
-  el.querySelectorAll('.learned-row .mini-pill-btn').forEach(btn => {
+  el.querySelectorAll('[data-skip-key]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      toggleSkipHabit(ui.currentMonth, btn.dataset.skipKey, true);
+      renderHistory();
+      showToast('Marcado como no realizado este mes');
+    });
+  });
+  el.querySelectorAll('[data-unskip-key]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      toggleSkipHabit(ui.currentMonth, btn.dataset.unskipKey, false);
+      renderHistory();
+    });
+  });
+  el.querySelectorAll('.learned-row [data-habit-key]').forEach(btn => {
     btn.addEventListener('click', () => {
       const h = habits.find(x => x.key === btn.dataset.habitKey);
       if (h && !h.addedThisMonth) addHabitTransaction(h);
@@ -1615,6 +1797,22 @@ function openEditTxSheet(txId) {
   let draftRec = !!tx.recurring;
 
   const draw = () => {
+    const bodyEl = document.getElementById('sheet-body');
+    const saveFromSheet = () => {
+      const amtEl = bodyEl.querySelector('#edit-amount');
+      const val = parseFloat(String(amtEl ? amtEl.value : tx.amount).replace(',', '.'));
+      if (!val || val <= 0) { showToast('Importe no válido'); return false; }
+      tx.amount = val;
+      tx.subconcept = draftSub;
+      tx.date = (bodyEl.querySelector('#edit-date') || {}).value || tx.date;
+      tx.recurring = draftRec;
+      tx.note = ((bodyEl.querySelector('#edit-note') || {}).value || '').trim();
+      saveState();
+      renderActiveView();
+      showToast('Cambios guardados');
+      return true;
+    };
+
     openSheet('Editar movimiento', `
       <div class="bubble-grid">
         <div class="bubble-trigger">
@@ -1638,7 +1836,6 @@ function openEditTxSheet(txId) {
           <input type="text" id="edit-note" class="bt-input" placeholder="Opcional" value="${escapeHtml(tx.note || '')}">
         </div>
       </div>
-      <button class="primary-btn" id="edit-save">Guardar cambios</button>
       <button class="primary-btn danger" id="edit-delete">Eliminar movimiento</button>
     `, (body) => {
       body.querySelector('#edit-pick-sub').addEventListener('click', () => {
@@ -1659,32 +1856,11 @@ function openEditTxSheet(txId) {
           onSelect: (val) => { draftRec = val === '1'; draw(); }
         });
       });
-      body.querySelector('#edit-save').addEventListener('click', () => {
-        const val = parseFloat(String(body.querySelector('#edit-amount').value).replace(',', '.'));
-        if (!val || val <= 0) { showToast('Importe no válido'); return; }
-        tx.amount = val;
-        tx.subconcept = draftSub;
-        tx.date = body.querySelector('#edit-date').value || tx.date;
-        tx.recurring = draftRec;
-        tx.note = body.querySelector('#edit-note').value.trim();
-        saveState();
-        closeSheet();
-        renderActiveView();
-        showToast('Actualizado');
-      });
       body.querySelector('#edit-delete').addEventListener('click', () => {
-        const backup = { ...tx };
-        state.transactions = state.transactions.filter(t => t.id !== txId);
-        saveState();
-        closeSheet();
-        renderActiveView();
-        showToast('Eliminado', 'Deshacer', () => {
-          state.transactions.push(backup);
-          saveState();
-          renderActiveView();
-        });
+        closeSheet(false);
+        deleteTransactionById(txId);
       });
-    });
+    }, saveFromSheet);
   };
   draw();
 }
@@ -1850,8 +2026,8 @@ function init() {
 
   document.getElementById('month-picker-btn').addEventListener('click', openMonthPicker);
   document.getElementById('bubble-backdrop').addEventListener('click', closeBubblePicker);
-  document.getElementById('sheet-backdrop').addEventListener('click', closeSheet);
-  document.getElementById('sheet-close').addEventListener('click', closeSheet);
+  document.getElementById('sheet-backdrop').addEventListener('click', () => closeSheet(false));
+  document.getElementById('sheet-close').addEventListener('click', () => closeSheet(true));
   document.getElementById('import-file-input').addEventListener('change', handleImportFile);
 
   if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
