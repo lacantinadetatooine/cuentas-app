@@ -36,7 +36,11 @@ const ICONS = {
   star: '<polygon points="12 3 14.8 8.7 21 9.6 16.5 14 17.6 20.2 12 17.2 6.4 20.2 7.5 14 3 9.6 9.2 8.7 12 3"/>',
   heart: '<path d="M12 20s-7-4.5-9-9a5.2 5.2 0 0 1 9-4.5A5.2 5.2 0 0 1 21 11c-2 4.5-9 9-9 9z"/>',
   bolt: '<polygon points="13 2 4 14 11 14 10 22 20 10 13 10 13 2"/>',
-  paw: '<circle cx="11" cy="5.5" r="1.8"/><circle cx="16.5" cy="7.5" r="1.8"/><circle cx="6.5" cy="8.5" r="1.8"/><circle cx="18.5" cy="13" r="1.6"/><path d="M8.2 15.8c0-2.5 2.1-4.3 4.3-4.3s4.3 1.8 4.3 4.3c0 1.8-1.4 3.2-3 3.2-.5 0-1-.1-1.3-.3-.3.2-.8.3-1.3.3-1.6 0-3-1.4-3-3.2z"/>'
+  paw: '<circle cx="11" cy="5.5" r="1.8"/><circle cx="16.5" cy="7.5" r="1.8"/><circle cx="6.5" cy="8.5" r="1.8"/><circle cx="18.5" cy="13" r="1.6"/><path d="M8.2 15.8c0-2.5 2.1-4.3 4.3-4.3s4.3 1.8 4.3 4.3c0 1.8-1.4 3.2-3 3.2-.5 0-1-.1-1.3-.3-.3.2-.8.3-1.3.3-1.6 0-3-1.4-3-3.2z"/>',
+  plane: '<path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/>',
+  wrench: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.4 2.4-2.2-2.2 2.4-2.4z"/>',
+  filter: '<polygon points="3 5 21 5 14 13 14 19 10 21 10 13 3 5"/>',
+  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>'
 };
 
 function iconSvg(name, size = 19, sw = 2.05) {
@@ -118,10 +122,17 @@ const DEFAULT_CATEGORIES = [
     defaultAmounts: [50, 100, 150, 300]
   },
   {
-    id: 'nomina', type: 'income', name: 'Nómina / Trabajo', icon: 'briefcase',
+    id: 'nomina', type: 'income', name: 'Nómina', icon: 'briefcase',
     color: '#16A34A', bg: 'var(--green-soft)',
-    subconcepts: ['Nómina mensual', 'Paga extra', 'Trabajo extra'],
-    defaultAmounts: [1000, 1200, 1500, 1800]
+    subconcepts: ['Cobro nómina', 'Adelanto', 'Ajuste'],
+    defaultAmounts: [1200, 1400, 1600, 1800],
+    variableMonthly: true
+  },
+  {
+    id: 'nomina_extra', type: 'income', name: 'Nómina extra', icon: 'sparkles',
+    color: '#059669', bg: 'rgba(5, 150, 105, 0.13)',
+    subconcepts: ['Paga extra', 'Bonus / Incentivo', 'Horas extra', 'Comisión'],
+    defaultAmounts: [200, 400, 800, 1200]
   },
   {
     id: 'extra', type: 'income', name: 'Otros ingresos', icon: 'gift',
@@ -129,6 +140,12 @@ const DEFAULT_CATEGORIES = [
     subconcepts: ['Bizum / Devolución', 'Regalo', 'Venta', 'Extra'],
     defaultAmounts: [20, 50, 100, 200]
   }
+];
+
+const DEFAULT_GOALS = [
+  { id: 'goal_piso', name: 'Entrada piso', icon: 'home', color: '#007AFF', bg: 'rgba(0, 122, 255, 0.12)', target: 25000, initialSaved: 4200 },
+  { id: 'goal_viaje', name: 'Viaje', icon: 'plane', color: '#0891B2', bg: 'var(--teal-soft)', target: 2000, initialSaved: 450 },
+  { id: 'goal_obra', name: 'Obra / Reforma', icon: 'wrench', color: '#F97316', bg: 'var(--orange-soft)', target: 6000, initialSaved: 800 }
 ];
 
 function pad2(n) { return String(n).padStart(2, '0'); }
@@ -176,9 +193,9 @@ function createSampleData() {
   const m1 = shiftMonthKey(m0, -1);
   const m2 = shiftMonthKey(m0, -2);
   return [
-    { id: uid(), type: 'income', categoryId: 'nomina', subconcept: 'Nómina mensual', amount: 1450, date: `${m2}-01`, recurring: true, note: '' },
+    { id: uid(), type: 'income', categoryId: 'nomina', subconcept: 'Cobro nómina', amount: 1450, date: `${m2}-01`, recurring: true, note: '' },
     { id: uid(), type: 'expense', categoryId: 'casa', subconcept: 'Aporte mensual', amount: 300, date: `${m2}-02`, recurring: true, note: 'Dinero para casa' },
-    { id: uid(), type: 'savings', categoryId: 'ahorro', subconcept: 'Ahorro mensual', amount: 250, date: `${m2}-03`, recurring: true, note: '' },
+    { id: uid(), type: 'savings', categoryId: 'ahorro', subconcept: 'Ahorro mensual', goalId: 'goal_piso', amount: 250, date: `${m2}-03`, recurring: true, note: '' },
     { id: uid(), type: 'savings', categoryId: 'inversion', subconcept: 'Fondos / ETFs', amount: 100, date: `${m2}-03`, recurring: true, note: 'Aportación automática' },
     { id: uid(), type: 'expense', categoryId: 'deporte', subconcept: 'Gimnasio / Cuota', amount: 39, date: `${m2}-05`, recurring: true, note: '' },
     { id: uid(), type: 'expense', categoryId: 'suscripciones', subconcept: 'Móvil / Fibra', amount: 25, date: `${m2}-06`, recurring: true, note: '' },
@@ -186,9 +203,10 @@ function createSampleData() {
     { id: uid(), type: 'expense', categoryId: 'comida', subconcept: 'Supermercado', amount: 68, date: `${m2}-18`, recurring: false, note: '' },
     { id: uid(), type: 'expense', categoryId: 'ocio', subconcept: 'Salidas / Plan', amount: 42, date: `${m2}-24`, recurring: false, note: 'Cena con amigos' },
 
-    { id: uid(), type: 'income', categoryId: 'nomina', subconcept: 'Nómina mensual', amount: 1450, date: `${m1}-01`, recurring: true, note: '' },
+    { id: uid(), type: 'income', categoryId: 'nomina', subconcept: 'Cobro nómina', amount: 1520, date: `${m1}-01`, recurring: true, note: '' },
     { id: uid(), type: 'expense', categoryId: 'casa', subconcept: 'Aporte mensual', amount: 300, date: `${m1}-02`, recurring: true, note: 'Dinero para casa' },
-    { id: uid(), type: 'savings', categoryId: 'ahorro', subconcept: 'Ahorro mensual', amount: 250, date: `${m1}-03`, recurring: true, note: '' },
+    { id: uid(), type: 'savings', categoryId: 'ahorro', subconcept: 'Ahorro mensual', goalId: 'goal_viaje', amount: 150, date: `${m1}-03`, recurring: false, note: '' },
+    { id: uid(), type: 'savings', categoryId: 'ahorro', subconcept: 'Ahorro mensual', goalId: 'goal_obra', amount: 100, date: `${m1}-03`, recurring: false, note: '' },
     { id: uid(), type: 'savings', categoryId: 'inversion', subconcept: 'Fondos / ETFs', amount: 100, date: `${m1}-03`, recurring: true, note: 'Aportación automática' },
     { id: uid(), type: 'expense', categoryId: 'deporte', subconcept: 'Gimnasio / Cuota', amount: 39, date: `${m1}-05`, recurring: true, note: '' },
     { id: uid(), type: 'expense', categoryId: 'suscripciones', subconcept: 'Móvil / Fibra', amount: 25, date: `${m1}-06`, recurring: true, note: '' },
@@ -196,7 +214,6 @@ function createSampleData() {
     { id: uid(), type: 'expense', categoryId: 'ropa', subconcept: 'Calzado', amount: 79, date: `${m1}-19`, recurring: false, note: '' },
     { id: uid(), type: 'expense', categoryId: 'comida', subconcept: 'Restaurante', amount: 34, date: `${m1}-22`, recurring: false, note: '' },
 
-    { id: uid(), type: 'income', categoryId: 'nomina', subconcept: 'Nómina mensual', amount: 1450, date: `${m0}-01`, recurring: true, note: '' },
     { id: uid(), type: 'expense', categoryId: 'casa', subconcept: 'Aporte mensual', amount: 300, date: `${m0}-02`, recurring: true, note: 'Dinero para casa' },
     { id: uid(), type: 'expense', categoryId: 'ropa', subconcept: 'Ropa', amount: 39.9, date: `${m0}-08`, recurring: false, note: 'Camiseta básica' }
   ];
@@ -205,6 +222,7 @@ function createSampleData() {
 let state = {
   theme: 'auto',
   categories: structuredClone(DEFAULT_CATEGORIES),
+  goals: structuredClone(DEFAULT_GOALS),
   transactions: [],
   customSubconcepts: {},
   lastUsed: { type: 'expense', categoryId: 'casa', subconcept: 'Aporte mensual' },
@@ -216,11 +234,17 @@ let ui = {
   prevTab: 'home',
   currentMonth: getMonthKey(new Date()),
   openCats: new Set(['casa', 'ahorro']),
+  filters: {
+    type: 'all', // 'all' | 'expense' | 'savings' | 'income'
+    categoryId: 'all',
+    months: 6 // 3 | 6 | 12
+  },
   addForm: {
     type: 'expense',
     categoryId: 'casa',
     subconcept: 'Aporte mensual',
     customSub: '',
+    goalId: '',
     amount: '',
     date: todayStr(),
     recurring: false,
@@ -243,12 +267,23 @@ function normalizeCategories(cats) {
     if (!ICONS[c.icon]) return { ...c, icon: 'tag' };
     return c;
   });
-  // Asegurar que la categoría Mascota esté disponible sin borrar los datos guardados
+  // Asegurar Mascota, Nómina variable y Nómina extra sin borrar datos guardados
   if (!normalized.some(c => c.id === 'mascota')) {
     const petDef = mapById.get('mascota');
     const sportIdx = normalized.findIndex(c => c.id === 'deporte');
     if (sportIdx >= 0) normalized.splice(sportIdx + 1, 0, structuredClone(petDef));
     else normalized.push(structuredClone(petDef));
+  }
+  const nom = normalized.find(c => c.id === 'nomina');
+  if (nom) {
+    nom.name = 'Nómina';
+    nom.variableMonthly = true;
+  }
+  if (!normalized.some(c => c.id === 'nomina_extra')) {
+    const extraDef = mapById.get('nomina_extra');
+    const nomIdx = normalized.findIndex(c => c.id === 'nomina');
+    if (nomIdx >= 0) normalized.splice(nomIdx + 1, 0, structuredClone(extraDef));
+    else normalized.push(structuredClone(extraDef));
   }
   return normalized;
 }
@@ -264,17 +299,22 @@ function loadState() {
         categories: Array.isArray(parsed.categories) && parsed.categories.length
           ? normalizeCategories(parsed.categories)
           : structuredClone(DEFAULT_CATEGORIES),
+        goals: Array.isArray(parsed.goals) && parsed.goals.length
+          ? parsed.goals
+          : structuredClone(DEFAULT_GOALS),
         transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
         customSubconcepts: parsed.customSubconcepts || {},
         lastUsed: parsed.lastUsed || state.lastUsed
       };
     } else {
       state.transactions = createSampleData();
+      state.goals = structuredClone(DEFAULT_GOALS);
       state.isDemoData = true;
       saveState();
     }
   } catch {
     state.transactions = createSampleData();
+    state.goals = structuredClone(DEFAULT_GOALS);
     state.isDemoData = true;
   }
   ui.addForm.type = state.lastUsed.type || 'expense';
@@ -301,6 +341,17 @@ function applyTheme() {
 
 function getCat(id) {
   return state.categories.find(c => c.id === id) || state.categories[0];
+}
+function getGoal(id) {
+  return state.goals.find(g => g.id === id) || null;
+}
+function getGoalSaved(goalId) {
+  const g = getGoal(goalId);
+  if (!g) return 0;
+  const fromTx = state.transactions
+    .filter(t => t.type === 'savings' && t.goalId === goalId)
+    .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+  return (Number(g.initialSaved) || 0) + fromTx;
 }
 function getCatsByType(type) {
   return state.categories.filter(c => c.type === type);
@@ -524,8 +575,9 @@ function closeSheet() {
 const TAB_META = {
   home: { title: 'Resumen', kicker: 'Mis finanzas' },
   categories: { title: 'Apartados', kicker: 'Desplegables' },
+  goals: { title: 'Metas', kicker: 'Objetivos de ahorro' },
   add: { title: 'Añadir', kicker: 'Rápido y sencillo' },
-  history: { title: 'Evolución', kicker: 'Aprendizaje mensual' }
+  history: { title: 'Evolución', kicker: 'Filtros y análisis' }
 };
 
 function renderHeader() {
@@ -554,6 +606,7 @@ function switchTab(tab) {
 function renderActiveView() {
   if (ui.activeTab === 'home') renderHome();
   else if (ui.activeTab === 'categories') renderCategories();
+  else if (ui.activeTab === 'goals') renderGoals();
   else if (ui.activeTab === 'add') renderAdd();
   else if (ui.activeTab === 'history') renderHistory();
 }
@@ -614,20 +667,21 @@ function renderHome() {
       </div>
     </div>
 
-    ${habits.length ? `
+      ${habits.length ? `
       <div class="section-head">
-        <span class="section-title">Habituales sugeridos</span>
+        <span class="section-title">Habituales y pendientes</span>
         <button class="section-link" id="home-see-habits">Ver todos</button>
       </div>
       <div class="bubble-strip">
         ${habits.slice(0, 6).map(h => {
           const cat = getCat(h.categoryId);
+          const isVar = !!cat.variableMonthly;
           return `
             <button class="habit-bubble ${h.addedThisMonth ? 'done' : ''}" data-habit-key="${escapeHtml(h.key)}" ${h.addedThisMonth ? 'disabled' : ''}>
               ${renderIconBox(cat, 'xs')}
               <div class="habit-bubble-text">
                 <span class="habit-bubble-title">${escapeHtml(h.subconcept)}</span>
-                <span class="habit-bubble-sub">${formatMoney(h.suggestedAmount)} · ${cat.name}</span>
+                <span class="habit-bubble-sub">${isVar ? 'Variable · poner €' : formatMoney(h.suggestedAmount)} · ${cat.name}</span>
               </div>
               <div class="habit-bubble-plus">${iconSvg(h.addedThisMonth ? 'check' : 'plus', 13, 2.8)}</div>
             </button>
@@ -697,6 +751,24 @@ function renderTxRow(t, compact = false) {
 }
 
 function addHabitTransaction(habit) {
+  const cat = getCat(habit.categoryId);
+  // Si es la Nómina (variable cada mes), abrimos Añadir para poner el importe exacto del mes
+  if (cat && cat.variableMonthly) {
+    ui.addForm.type = habit.type;
+    ui.addForm.categoryId = habit.categoryId;
+    ui.addForm.subconcept = habit.subconcept;
+    ui.addForm.amount = '';
+    ui.addForm.recurring = true;
+    ui.addForm.date = `${ui.currentMonth}-${pad2(Math.min(new Date().getDate(), 28))}`;
+    switchTab('add');
+    setTimeout(() => {
+      const inp = document.getElementById('add-amount');
+      if (inp) inp.focus();
+    }, 80);
+    showToast('Introduce el importe de tu nómina de este mes');
+    return;
+  }
+
   const { year, month } = parseMonthKey(ui.currentMonth);
   const now = new Date();
   const day = (now.getFullYear() === year && now.getMonth() === month) ? pad2(now.getDate()) : '01';
@@ -907,6 +979,19 @@ function renderAdd() {
         <span class="bt-chip">Cambiar ${iconSvg('chevron', 13, 2.5)}</span>
       </button>
 
+      ${f.type === 'savings' ? `
+        <button class="bubble-trigger" id="pick-goal">
+          <div class="bt-left">
+            <div class="icon-box sm" style="background:var(--indigo-soft); color:var(--indigo)">${iconSvg('target', 16)}</div>
+            <div>
+              <span class="bt-caption">Objetivo de ahorro</span>
+              <span class="bt-value">${escapeHtml(f.goalId && getGoal(f.goalId) ? getGoal(f.goalId).name : 'Ahorro general')}</span>
+            </div>
+          </div>
+          <span class="bt-chip">Elegir ${iconSvg('chevron', 13, 2.5)}</span>
+        </button>
+      ` : ''}
+
       <div class="bubble-trigger">
         <div class="bt-left">
           <div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('calendar', 16)}</div>
@@ -1002,6 +1087,26 @@ function renderAdd() {
     });
   });
 
+  const pickGoalBtn = document.getElementById('pick-goal');
+  if (pickGoalBtn) {
+    pickGoalBtn.addEventListener('click', () => {
+      openBubblePicker({
+        title: '¿A qué objetivo va?',
+        selected: f.goalId || '',
+        options: [
+          { value: '', label: 'Ahorro general', sub: 'Sin objetivo específico' },
+          ...state.goals.map(g => ({
+            value: g.id,
+            label: g.name,
+            sub: `${formatMoney(getGoalSaved(g.id))} de ${formatMoney(g.target)}`,
+            iconHtml: renderIconBox(g, 'sm')
+          }))
+        ],
+        onSelect: (val) => { f.goalId = val; renderAdd(); }
+      });
+    });
+  }
+
   const cs = document.getElementById('add-custom-sub');
   if (cs) cs.addEventListener('input', (e) => { f.customSub = e.target.value; });
   document.getElementById('add-date').addEventListener('change', (e) => { f.date = e.target.value; });
@@ -1034,6 +1139,7 @@ function saveNewTransaction() {
     type: f.type,
     categoryId: f.categoryId,
     subconcept,
+    goalId: f.type === 'savings' ? (f.goalId || '') : '',
     amount,
     date: txDate,
     recurring: !!f.recurring,
@@ -1048,6 +1154,7 @@ function saveNewTransaction() {
   ui.addForm.amount = '';
   ui.addForm.note = '';
   ui.addForm.customSub = '';
+  ui.addForm.goalId = '';
   ui.addForm.subconcept = subconcept;
 
   switchTab('home');
@@ -1059,30 +1166,238 @@ function saveNewTransaction() {
 }
 
 // ==========================================================
-// VIEW 4: EVOLUCIÓN, APRENDIZAJE Y AJUSTES
+// VIEW 3B: METAS / OBJETIVOS DE AHORRO SEPARADOS
+// ==========================================================
+function renderGoals() {
+  const el = document.getElementById('view-goals');
+  const totalSaved = state.goals.reduce((s, g) => s + getGoalSaved(g.id), 0);
+  const totalTarget = state.goals.reduce((s, g) => s + (Number(g.target) || 0), 0);
+  const globalPct = totalTarget > 0 ? Math.min(100, Math.round((totalSaved / totalTarget) * 100)) : 0;
+
+  el.innerHTML = `
+    <div class="hero-card">
+      <div class="hero-inner">
+        <div class="hero-row">
+          <span class="hero-label">Total en tus objetivos</span>
+          <span class="hero-pill pos">${globalPct}% global</span>
+        </div>
+        <div class="hero-amount">${formatMoney(totalSaved)}</div>
+        <div class="hero-progress">
+          <div class="hero-progress-seg" style="width:${globalPct}%; background:#34D399"></div>
+        </div>
+        <div class="hero-legend">
+          <span>Objetivo conjunto: ${formatMoney(totalTarget)}</span>
+          <span>Faltan: ${formatMoney(Math.max(0, totalTarget - totalSaved))}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="section-head">
+      <span class="section-title">Tus huchas separadas</span>
+      <button class="section-link" id="btn-new-goal">+ Nueva meta</button>
+    </div>
+
+    <div class="cat-stack">
+      ${state.goals.map(g => {
+        const saved = getGoalSaved(g.id);
+        const target = Math.max(1, Number(g.target) || 1);
+        const pct = Math.min(100, Math.round((saved / target) * 100));
+        const rem = Math.max(0, target - saved);
+        return `
+          <div class="goal-card" data-goal-id="${g.id}">
+            <div class="goal-top">
+              ${renderIconBox(g)}
+              <div class="goal-info">
+                <div class="goal-name">${escapeHtml(g.name)}</div>
+                <div class="goal-sub">${formatMoney(saved)} de ${formatMoney(target)}</div>
+              </div>
+              <span class="goal-pct ${pct >= 100 ? 'done' : ''}">${pct}%</span>
+            </div>
+            <div class="goal-track">
+              <div class="goal-fill" style="width:${pct}%; background:${g.color || 'var(--accent)'}"></div>
+            </div>
+            <div class="goal-foot">
+              <span class="goal-rem">${rem > 0 ? `Te faltan ${formatMoney(rem)}` : '¡Objetivo cumplido!'}</span>
+              <div style="display:flex; gap:6px">
+                <button class="mini-pill-btn" data-edit-goal="${g.id}" style="background:var(--fill); color:var(--text-secondary)">Editar</button>
+                <button class="mini-pill-btn" data-add-goal="${g.id}">+ Aportar</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+
+  document.getElementById('btn-new-goal').addEventListener('click', () => openGoalSheet(null));
+  el.querySelectorAll('[data-edit-goal]').forEach(b => b.addEventListener('click', () => openGoalSheet(b.dataset.editGoal)));
+  el.querySelectorAll('[data-add-goal]').forEach(b => b.addEventListener('click', () => {
+    const g = getGoal(b.dataset.addGoal);
+    if (!g) return;
+    ui.addForm.type = 'savings';
+    ui.addForm.categoryId = 'ahorro';
+    ui.addForm.subconcept = `Aportación ${g.name}`;
+    ui.addForm.goalId = g.id;
+    ui.addForm.amount = '';
+    ui.addForm.date = todayStr();
+    switchTab('add');
+    setTimeout(() => { const inp = document.getElementById('add-amount'); if (inp) inp.focus(); }, 80);
+  }));
+}
+
+function openGoalSheet(goalId) {
+  const existing = goalId ? getGoal(goalId) : null;
+  let icon = existing ? existing.icon : 'home';
+  let color = existing ? existing.color : '#007AFF';
+  const colorChoices = [
+    { value: '#007AFF', bg: 'rgba(0, 122, 255, 0.12)', label: 'Azul' },
+    { value: '#0891B2', bg: 'var(--teal-soft)', label: 'Turquesa' },
+    { value: '#F97316', bg: 'var(--orange-soft)', label: 'Naranja' },
+    { value: '#16A34A', bg: 'var(--green-soft)', label: 'Verde' },
+    { value: '#9333EA', bg: 'var(--purple-soft)', label: 'Morado' },
+    { value: '#EC4899', bg: 'var(--pink-soft)', label: 'Rosa' }
+  ];
+
+  const draw = () => {
+    const bg = (colorChoices.find(c => c.value === color) || colorChoices[0]).bg;
+    openSheet(existing ? 'Editar objetivo' : 'Nuevo objetivo', `
+      <div class="bubble-grid">
+        <div class="bubble-trigger">
+          <div class="bt-left" style="flex:1">
+            ${renderIconBox({ icon, color, bg }, 'sm')}
+            <input type="text" id="g-name" class="bt-input" style="text-align:left" placeholder="Ej. Entrada piso, Viaje, Obra…" value="${escapeHtml(existing ? existing.name : '')}">
+          </div>
+        </div>
+        <div class="bubble-trigger">
+          <span class="bt-caption">Meta (€)</span>
+          <input type="number" inputmode="decimal" id="g-target" class="bt-input" style="font-weight:700; color:var(--accent)" placeholder="5000" value="${existing ? existing.target : ''}">
+        </div>
+        <div class="bubble-trigger">
+          <span class="bt-caption">Ya ahorrado (€)</span>
+          <input type="number" inputmode="decimal" id="g-init" class="bt-input" placeholder="0" value="${existing ? (existing.initialSaved || 0) : 0}">
+        </div>
+        <button class="bubble-trigger" id="g-pick-icon">
+          <span class="bt-caption">Icono</span>
+          <span class="bt-chip">${escapeHtml(icon)} ${iconSvg('chevron', 13, 2.5)}</span>
+        </button>
+        <button class="bubble-trigger" id="g-pick-color">
+          <span class="bt-caption">Color</span>
+          <span class="bt-chip">${(colorChoices.find(c => c.value === color) || colorChoices[0]).label} ${iconSvg('chevron', 13, 2.5)}</span>
+        </button>
+      </div>
+      <button class="primary-btn" id="g-save">${existing ? 'Guardar cambios' : 'Crear objetivo'}</button>
+      ${existing ? `<button class="primary-btn danger" id="g-del">Eliminar objetivo</button>` : ''}
+    `, (body) => {
+      body.querySelector('#g-pick-icon').addEventListener('click', () => {
+        openBubblePicker({
+          title: 'Icono', selected: icon, chips: true,
+          options: ['home', 'plane', 'wrench', 'car', 'shield', 'star', 'gift', 'heart'].map(k => ({ value: k, label: k })),
+          onSelect: (v) => { icon = v; draw(); }
+        });
+      });
+      body.querySelector('#g-pick-color').addEventListener('click', () => {
+        openBubblePicker({
+          title: 'Color', selected: color, chips: true,
+          options: colorChoices.map(c => ({ value: c.value, label: c.label })),
+          onSelect: (v) => { color = v; draw(); }
+        });
+      });
+      body.querySelector('#g-save').addEventListener('click', () => {
+        const name = body.querySelector('#g-name').value.trim();
+        const target = parseFloat(String(body.querySelector('#g-target').value).replace(',', '.'));
+        const initialSaved = parseFloat(String(body.querySelector('#g-init').value).replace(',', '.')) || 0;
+        if (!name || !target || target <= 0) { showToast('Pon nombre y objetivo válido'); return; }
+        const chosenBg = (colorChoices.find(c => c.value === color) || colorChoices[0]).bg;
+        if (existing) {
+          existing.name = name; existing.target = target; existing.initialSaved = initialSaved;
+          existing.icon = icon; existing.color = color; existing.bg = chosenBg;
+        } else {
+          state.goals.push({ id: 'goal_' + uid(), name, icon, color, bg: chosenBg, target, initialSaved });
+        }
+        saveState(); closeSheet(); renderGoals();
+        showToast(existing ? 'Objetivo actualizado' : `Meta "${name}" creada`);
+      });
+      const del = body.querySelector('#g-del');
+      if (del) {
+        del.addEventListener('click', () => {
+          state.goals = state.goals.filter(x => x.id !== existing.id);
+          saveState(); closeSheet(); renderGoals();
+          showToast('Objetivo eliminado');
+        });
+      }
+    });
+  };
+  draw();
+}
+
+// ==========================================================
+// VIEW 4: EVOLUCIÓN CON FILTROS, APRENDIZAJE Y AJUSTES
 // ==========================================================
 function renderHistory() {
   const el = document.getElementById('view-history');
+  const flt = ui.filters;
+  const nMonths = flt.months || 6;
   const months = [];
-  for (let i = -5; i <= 0; i++) months.push(shiftMonthKey(ui.currentMonth, i));
-  const series = months.map(mk => ({ mk, ...getMonthTotals(mk) }));
-  const maxVal = Math.max(100, ...series.flatMap(s => [s.income, s.expense, s.savings]));
-  const totalSavedAll = state.transactions.filter(t => t.type === 'savings').reduce((s, t) => s + Number(t.amount), 0);
+  for (let i = -(nMonths - 1); i <= 0; i++) months.push(shiftMonthKey(ui.currentMonth, i));
+  const monthSet = new Set(months);
+
+  const isFiltered = flt.type !== 'all' || flt.categoryId !== 'all';
+  const filteredTxs = state.transactions.filter(t => {
+    const mk = (t.date || '').slice(0, 7);
+    if (!monthSet.has(mk)) return false;
+    if (flt.type !== 'all' && t.type !== flt.type) return false;
+    if (flt.categoryId !== 'all' && t.categoryId !== flt.categoryId) return false;
+    return true;
+  }).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+
+  const series = months.map(mk => {
+    if (!isFiltered) return { mk, ...getMonthTotals(mk), val: 0 };
+    const val = filteredTxs.filter(t => (t.date || '').slice(0, 7) === mk).reduce((s, t) => s + (Number(t.amount) || 0), 0);
+    return { mk, val };
+  });
+
+  const maxVal = isFiltered
+    ? Math.max(50, ...series.map(s => s.val))
+    : Math.max(100, ...series.flatMap(s => [s.income, s.expense, s.savings]));
+
+  const totalFiltered = filteredTxs.reduce((s, t) => s + (Number(t.amount) || 0), 0);
+  const avgFiltered = totalFiltered / nMonths;
+  const peakFiltered = isFiltered ? Math.max(0, ...series.map(s => s.val)) : Math.max(0, ...series.map(s => s.expense));
+
+  const typeLabels = { all: 'Todo', expense: 'Gastos', savings: 'Ahorro / Inv.', income: 'Ingresos' };
+  const catLabel = flt.categoryId === 'all' ? 'Todas las categorías' : getCat(flt.categoryId).name;
+  const barColor = flt.type === 'income' ? '#34D399' : flt.type === 'savings' ? '#818CF8' : '#0A84FF';
 
   const habits = computeLearnedHabits(ui.currentMonth);
-  const pending = habits.filter(h => !h.addedThisMonth);
+  const pending = habits.filter(h => !h.addedThisMonth && !getCat(h.categoryId).variableMonthly);
   const settingsOpen = ui.openCats.has('__settings__');
-
   const themeLabels = { auto: 'Automático', light: 'Claro', dark: 'Oscuro' };
 
   el.innerHTML = `
+    <div class="filter-bar">
+      <button class="filter-pill ${flt.type !== 'all' ? 'active' : ''}" id="flt-type">${iconSvg('filter', 13, 2.4)} ${typeLabels[flt.type]}</button>
+      <button class="filter-pill ${flt.categoryId !== 'all' ? 'active' : ''}" id="flt-cat">${escapeHtml(catLabel)}</button>
+      <button class="filter-pill" id="flt-months">${nMonths} meses</button>
+      ${isFiltered ? `<button class="filter-pill" id="flt-reset" style="color:var(--red)">Limpiar</button>` : ''}
+    </div>
+
     <div class="glass-card">
       <div class="section-head" style="padding:0 0 6px">
-        <span class="section-title">Últimos 6 meses</span>
-        <span class="pill-tag" style="background:var(--green-soft); color:var(--green)">Ahorrado: ${formatMoney(totalSavedAll)}</span>
+        <span class="section-title">${isFiltered ? `Evolución · ${escapeHtml(catLabel !== 'Todas las categorías' ? catLabel : typeLabels[flt.type])}` : `Últimos ${nMonths} meses`}</span>
+        <span class="pill-tag" style="background:var(--fill); color:var(--text-secondary)">${filteredTxs.length} mov.</span>
       </div>
       <div class="chart-bars">
         ${series.map(s => {
+          const lbl = MONTHS_SHORT[parseMonthKey(s.mk).month];
+          if (isFiltered) {
+            const h = Math.round((s.val / maxVal) * 100);
+            return `
+              <button class="chart-col ${s.mk === ui.currentMonth ? 'selected' : ''}" data-pick-month="${s.mk}">
+                <div class="chart-stack"><div class="chart-bar filtered" style="height:${h}%; background:${barColor}"></div></div>
+                <span class="chart-lbl">${lbl}</span>
+              </button>
+            `;
+          }
           const incH = Math.round((s.income / maxVal) * 100);
           const expH = Math.round((s.expense / maxVal) * 100);
           const savH = Math.round((s.savings / maxVal) * 100);
@@ -1093,35 +1408,51 @@ function renderHistory() {
                 <div class="chart-bar expense" style="height:${expH}%"></div>
                 <div class="chart-bar savings" style="height:${savH}%"></div>
               </div>
-              <span class="chart-lbl">${MONTHS_SHORT[parseMonthKey(s.mk).month]}</span>
+              <span class="chart-lbl">${lbl}</span>
             </button>
           `;
         }).join('')}
       </div>
-      <div class="hero-legend" style="justify-content:center; color:var(--text-secondary)">
-        <span><i class="dot" style="background:#34D399"></i>Ingresos</span>
-        <span><i class="dot" style="background:#0A84FF"></i>Gastos</span>
-        <span><i class="dot" style="background:#818CF8"></i>Ahorro / Inv.</span>
-      </div>
+      ${isFiltered ? `
+        <div class="kpi-strip">
+          <div class="kpi-box"><span class="kpi-label">Total</span><span class="kpi-val">${formatMoney(totalFiltered)}</span></div>
+          <div class="kpi-box"><span class="kpi-label">Media / mes</span><span class="kpi-val">${formatMoney(Math.round(avgFiltered))}</span></div>
+          <div class="kpi-box"><span class="kpi-label">Mes más alto</span><span class="kpi-val">${formatMoney(peakFiltered)}</span></div>
+        </div>
+      ` : `
+        <div class="hero-legend" style="justify-content:center; color:var(--text-secondary)">
+          <span><i class="dot" style="background:#34D399"></i>Ingresos</span>
+          <span><i class="dot" style="background:#0A84FF"></i>Gastos</span>
+          <span><i class="dot" style="background:#818CF8"></i>Ahorro / Inv.</span>
+        </div>
+      `}
     </div>
 
+    ${isFiltered ? `
+      <div class="section-head"><span class="section-title">Movimientos filtrados</span></div>
+      <div class="glass-card compact">
+        ${filteredTxs.length ? `<div class="tx-list">${filteredTxs.map(t => renderTxRow(t, false)).join('')}</div>` : `<div class="empty-state" style="padding:14px"><p>Sin movimientos con este filtro.</p></div>`}
+      </div>
+    ` : ''}
+
     <div class="section-head">
-      <span class="section-title">Aprendido de tu mes a mes</span>
-      ${pending.length ? `<button class="section-link" id="add-all-pending">Añadir pendientes (${pending.length})</button>` : ''}
+      <span class="section-title">Habituales aprendidos</span>
+      ${pending.length ? `<button class="section-link" id="add-all-pending">Añadir fijos (${pending.length})</button>` : ''}
     </div>
 
     <div class="glass-card compact">
       ${habits.length ? habits.map(h => {
         const cat = getCat(h.categoryId);
+        const isVar = !!cat.variableMonthly;
         return `
           <div class="learned-row">
             ${renderIconBox(cat, 'sm')}
             <div class="tx-info">
               <div class="tx-title">${escapeHtml(h.subconcept)}</div>
-              <div class="tx-meta">${cat.name} · ~${formatMoney(h.suggestedAmount)}/mes</div>
+              <div class="tx-meta">${cat.name} · ${isVar ? 'Variable cada mes' : `~${formatMoney(h.suggestedAmount)}/mes`}</div>
             </div>
             <button class="mini-pill-btn ${h.addedThisMonth ? 'done' : ''}" data-habit-key="${escapeHtml(h.key)}" ${h.addedThisMonth ? 'disabled' : ''}>
-              ${h.addedThisMonth ? 'Listo' : '+ Añadir'}
+              ${h.addedThisMonth ? 'Listo' : (isVar ? 'Poner €' : '+ Añadir')}
             </button>
           </div>
         `;
@@ -1137,7 +1468,7 @@ function renderHistory() {
         <div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('settings', 18)}</div>
         <div class="cat-meta">
           <div class="cat-name">Ajustes y datos</div>
-          <div class="cat-count">Tema, apartados propios y copia</div>
+          <div class="cat-count">Tus datos se guardan en este dispositivo</div>
         </div>
         <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
       </button>
@@ -1173,14 +1504,50 @@ function renderHistory() {
     </div>
   `;
 
-  el.querySelectorAll('.chart-col').forEach(btn => {
-    btn.addEventListener('click', () => {
-      ui.currentMonth = btn.dataset.pickMonth;
-      renderHeader();
-      renderHistory();
+  document.getElementById('flt-type').addEventListener('click', () => {
+    openBubblePicker({
+      title: 'Filtrar por tipo', selected: flt.type, chips: true,
+      options: [
+        { value: 'all', label: 'Todo' },
+        { value: 'expense', label: 'Gastos' },
+        { value: 'savings', label: 'Ahorro / Inv.' },
+        { value: 'income', label: 'Ingresos' }
+      ],
+      onSelect: (v) => { flt.type = v; flt.categoryId = 'all'; renderHistory(); }
     });
   });
 
+  document.getElementById('flt-cat').addEventListener('click', () => {
+    const opts = flt.type === 'all' ? state.categories : getCatsByType(flt.type);
+    openBubblePicker({
+      title: 'Filtrar por categoría', selected: flt.categoryId,
+      options: [
+        { value: 'all', label: 'Todas las categorías' },
+        ...opts.map(c => ({ value: c.id, label: c.name, iconHtml: renderIconBox(c, 'sm') }))
+      ],
+      onSelect: (v) => { flt.categoryId = v; renderHistory(); }
+    });
+  });
+
+  document.getElementById('flt-months').addEventListener('click', () => {
+    openBubblePicker({
+      title: 'Periodo', selected: String(nMonths), chips: true,
+      options: [
+        { value: '3', label: '3 meses' },
+        { value: '6', label: '6 meses' },
+        { value: '12', label: '12 meses' }
+      ],
+      onSelect: (v) => { flt.months = Number(v); renderHistory(); }
+    });
+  });
+
+  const resetBtn = document.getElementById('flt-reset');
+  if (resetBtn) resetBtn.addEventListener('click', () => { flt.type = 'all'; flt.categoryId = 'all'; renderHistory(); });
+
+  el.querySelectorAll('.tx-row').forEach(r => r.addEventListener('click', () => openEditTxSheet(r.dataset.txId)));
+  el.querySelectorAll('.chart-col').forEach(btn => {
+    btn.addEventListener('click', () => { ui.currentMonth = btn.dataset.pickMonth; renderHeader(); renderHistory(); });
+  });
   el.querySelectorAll('.learned-row .mini-pill-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const h = habits.find(x => x.key === btn.dataset.habitKey);
@@ -1197,16 +1564,13 @@ function renderHistory() {
           id: uid(), type: h.type, categoryId: h.categoryId, subconcept: h.subconcept,
           amount: h.suggestedAmount, date: `${ui.currentMonth}-01`, recurring: true, note: ''
         };
-        state.transactions.push(tx);
-        ids.push(tx.id);
+        state.transactions.push(tx); ids.push(tx.id);
       }
-      saveState();
-      renderHistory();
-      showToast(`Añadidos ${ids.length} pendientes`, 'Deshacer', () => {
+      saveState(); renderHistory();
+      showToast(`Añadidos ${ids.length} fijos`, 'Deshacer', () => {
         const s = new Set(ids);
         state.transactions = state.transactions.filter(t => !s.has(t.id));
-        saveState();
-        renderActiveView();
+        saveState(); renderActiveView();
       });
     });
   }
@@ -1219,19 +1583,13 @@ function renderHistory() {
 
   document.getElementById('btn-theme').addEventListener('click', () => {
     openBubblePicker({
-      title: 'Apariencia',
-      selected: state.theme,
+      title: 'Apariencia', selected: state.theme,
       options: [
         { value: 'auto', label: 'Automático', sub: 'Igual que tu teléfono' },
         { value: 'light', label: 'Claro', sub: 'Cristal luminoso' },
         { value: 'dark', label: 'Oscuro', sub: 'Cristal nocturno' }
       ],
-      onSelect: (val) => {
-        state.theme = val;
-        applyTheme();
-        saveState();
-        renderHistory();
-      }
+      onSelect: (val) => { state.theme = val; applyTheme(); saveState(); renderHistory(); }
     });
   });
 
@@ -1241,11 +1599,7 @@ function renderHistory() {
   document.getElementById('btn-import-json').addEventListener('click', () => document.getElementById('import-file-input').click());
   document.getElementById('btn-clear-all').addEventListener('click', () => {
     if (confirm('¿Quieres borrar todos los movimientos para empezar de cero?')) {
-      state.transactions = [];
-      state.isDemoData = false;
-      saveState();
-      renderActiveView();
-      showToast('Todo limpio');
+      state.transactions = []; state.isDemoData = false; saveState(); renderActiveView(); showToast('Todo limpio');
     }
   });
 }
