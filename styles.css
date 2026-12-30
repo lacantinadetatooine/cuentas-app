@@ -131,11 +131,14 @@ button {
   border: none;
   background: none;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: transform 0.08s ease-out, opacity 0.12s ease;
 }
 
 button:active {
-  transform: scale(0.95);
-  transition: transform 0.12s var(--ease);
+  transform: scale(0.96);
 }
 
 /* Ambient Mesh Orbs */
@@ -150,9 +153,11 @@ button:active {
 .orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(72px);
-  opacity: 0.95;
-  animation: drift 18s ease-in-out infinite alternate;
+  filter: blur(56px);
+  opacity: 0.9;
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+  animation: drift 22s ease-in-out infinite alternate;
 }
 
 .orb-1 {
@@ -289,11 +294,11 @@ button:active {
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-/* Glass Card */
+/* Glass Card — GPU optimized for snappy Android touch */
 .glass-card {
   background: var(--glass);
-  backdrop-filter: blur(26px) saturate(185%);
-  -webkit-backdrop-filter: blur(26px) saturate(185%);
+  backdrop-filter: blur(16px) saturate(165%);
+  -webkit-backdrop-filter: blur(16px) saturate(165%);
   border: 1px solid var(--glass-border);
   box-shadow: var(--shadow-glass);
   border-radius: 26px;
@@ -664,13 +669,13 @@ button:active {
 
 .cat-card {
   background: var(--glass);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(14px) saturate(155%);
+  -webkit-backdrop-filter: blur(14px) saturate(155%);
   border: 1px solid var(--glass-border);
   box-shadow: var(--shadow-glass);
   border-radius: 22px;
   overflow: hidden;
-  transition: transform 0.2s var(--spring), box-shadow 0.2s;
+  transition: box-shadow 0.2s;
 }
 
 .cat-card.open {
@@ -1244,15 +1249,15 @@ button:active {
 .tab-bar {
   flex: 1;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   background: var(--glass-strong);
-  backdrop-filter: blur(30px) saturate(210%);
-  -webkit-backdrop-filter: blur(30px) saturate(210%);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
   border: 1px solid var(--glass-border);
   box-shadow: var(--shadow-float);
   border-radius: 999px;
-  padding: 6px;
-  gap: 4px;
+  padding: 5px;
+  gap: 2px;
 }
 
 .tab-btn {
@@ -1261,12 +1266,12 @@ button:active {
   align-items: center;
   justify-content: center;
   gap: 2px;
-  padding: 8px 4px;
+  padding: 7px 2px;
   border-radius: 999px;
   color: var(--text-tertiary);
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 650;
-  transition: all 0.22s var(--spring);
+  transition: background 0.16s ease, color 0.16s ease;
 }
 
 .tab-btn.active {
@@ -1275,8 +1280,8 @@ button:active {
 }
 
 .fab-add {
-  width: 60px;
-  height: 60px;
+  width: 56px;
+  height: 56px;
   border-radius: 50%;
   background: var(--accent-grad);
   color: #FFFFFF;
@@ -1285,7 +1290,7 @@ button:active {
   justify-content: center;
   box-shadow: var(--shadow-fab);
   flex-shrink: 0;
-  transition: transform 0.2s var(--spring);
+  transition: transform 0.18s var(--spring);
 }
 
 .fab-add.active {
@@ -1455,4 +1460,157 @@ button:active {
   background: var(--accent-grad);
   color: #FFFFFF;
   box-shadow: 0 8px 18px -6px rgba(10, 132, 255, 0.5);
+}
+
+/* ===========================================================
+   GOALS (OBJETIVOS DE AHORRO SEPARADOS)
+   =========================================================== */
+.goal-card {
+  background: var(--glass);
+  backdrop-filter: blur(16px) saturate(165%);
+  -webkit-backdrop-filter: blur(16px) saturate(165%);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-glass);
+  border-radius: 24px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.goal-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.goal-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.goal-name {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.goal-sub {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  margin-top: 1px;
+  font-variant-numeric: tabular-nums;
+}
+
+.goal-pct {
+  font-size: 15px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--fill);
+}
+
+.goal-pct.done {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.goal-track {
+  height: 9px;
+  border-radius: 999px;
+  background: var(--fill);
+  overflow: hidden;
+}
+
+.goal-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.35s var(--ease);
+}
+
+.goal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.goal-rem {
+  font-size: 12px;
+  color: var(--text-tertiary);
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ===========================================================
+   FILTER BUBBLES (EVOLUCIÓN CON FILTROS)
+   =========================================================== */
+.filter-bar {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 2px 4px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.filter-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.filter-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 13px;
+  border-radius: 999px;
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-glass);
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.filter-pill.active {
+  background: rgba(0, 122, 255, 0.14);
+  color: var(--accent);
+  border-color: rgba(0, 122, 255, 0.28);
+}
+
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.kpi-box {
+  background: var(--fill);
+  border-radius: 16px;
+  padding: 10px 10px;
+  text-align: center;
+}
+
+.kpi-label {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  margin-bottom: 2px;
+}
+
+.kpi-val {
+  font-size: 14px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.chart-bar.filtered {
+  width: 18px;
+  border-radius: 999px;
 }
