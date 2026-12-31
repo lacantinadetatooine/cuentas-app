@@ -257,6 +257,7 @@ let ui = {
     subconcept: 'Aporte mensual',
     customSub: '',
     goalId: '',
+    budgetMonth: '', // '' = mismo mes que fecha, 'next' = mes siguiente, o 'YYYY-MM'
     amount: '',
     date: todayStr(),
     recurring: false,
@@ -424,9 +425,13 @@ function getSubconceptsForCat(catId) {
   const fromTx = state.transactions.filter(t => t.categoryId === catId && t.subconcept).map(t => t.subconcept);
   return [...new Set([...base, ...learned, ...fromTx])];
 }
+function getTxMonth(t) {
+  if (t && t.budgetMonth) return t.budgetMonth;
+  return (t && t.date ? t.date : '').slice(0, 7);
+}
 function getMonthTx(monthKey) {
   return state.transactions
-    .filter(t => (t.date || '').slice(0, 7) === monthKey)
+    .filter(t => getTxMonth(t) === monthKey)
     .sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id.localeCompare(a.id));
 }
 function getMonthTotals(monthKey) {
@@ -539,7 +544,8 @@ function computeLearnedHabits(targetMonth) {
     }
     const g = groups.get(key);
     g.amounts.push(Number(t.amount) || 0);
-    if (t.date) g.months.add(t.date.slice(0, 7));
+    const tmk = getTxMonth(t);
+    if (tmk) g.months.add(tmk);
     if (t.recurring) g.explicitRecurring = true;
   }
 
@@ -598,7 +604,7 @@ function getCategoryAverage(catId) {
   const byMonth = new Map();
   for (const t of state.transactions) {
     if (t.categoryId !== catId) continue;
-    const mk = (t.date || '').slice(0, 7);
+    const mk = getTxMonth(t);
     byMonth.set(mk, (byMonth.get(mk) || 0) + (Number(t.amount) || 0));
   }
   if (!byMonth.size) return 0;
@@ -907,6 +913,11 @@ function renderTxRow(t, compact = false) {
   const day = (t.date || '').slice(8, 10);
   const mIdx = Number((t.date || '').slice(5, 7)) - 1;
   const dateLabel = day && mIdx >= 0 ? `${Number(day)} ${MONTHS_SHORT[mIdx]}` : '';
+  const dateMonth = (t.date || '').slice(0, 7);
+  const bMonth = getTxMonth(t);
+  const shiftedLabel = (bMonth && dateMonth && bMonth !== dateMonth)
+    ? `→ ${MONTHS_SHORT[parseMonthKey(bMonth).month]}`
+    : '';
   const goalName = t.goalId && getGoal(t.goalId) ? getGoal(t.goalId).name : '';
   const metaParts = [cat.name, goalName, dateLabel, t.note].filter(Boolean);
 
@@ -920,6 +931,7 @@ function renderTxRow(t, compact = false) {
             <div class="tx-title">
               <span>${escapeHtml(t.subconcept || cat.name)}</span>
               ${t.recurring ? '<span class="pill-tag">Fijo</span>' : ''}
+              ${shiftedLabel ? `<span class="pill-tag" style="background:var(--green-soft); color:var(--green)">${shiftedLabel}</span>` : ''}
               ${fromSav ? '<span class="pill-tag" style="background:var(--orange-soft); color:var(--orange)">− Ahorros</span>' : ''}
             </div>
             <div class="tx-meta">${escapeHtml(metaParts.join(' · '))}</div>
@@ -1175,6 +1187,15 @@ function renderAdd() {
   }
   const smartAmounts = getSmartAmountsForCategory(f.categoryId);
 
+  const dateMonthKey = (f.date || todayStr()).slice(0, 7);
+  const nextMonthKey = shiftMonthKey(dateMonthKey, 1);
+  const effectiveBudgetMonth = f.budgetMonth === 'next'
+    ? nextMonthKey
+    : (f.budgetMonth || dateMonthKey);
+  const budgetLabel = effectiveBudgetMonth === nextMonthKey
+    ? `Mes siguiente (${formatMonthShort(nextMonthKey)})`
+    : formatMonthShort(effectiveBudgetMonth);
+
   const freqLabel = f.recurring ? 'Habitual · cada mes' : 'Solo esta vez';
   const conceptLabel = f.subconcept === '__custom__' ? 'Nuevo concepto' : (f.subconcept || 'Elegir');
 
@@ -1263,6 +1284,19 @@ function renderAdd() {
         <input type="date" id="add-date" class="bt-input" style="color:var(--accent); font-weight:600" value="${escapeHtml(f.date)}">
       </div>
 
+      ${(f.type === 'income' || f.categoryId === 'nomina' || f.categoryId === 'nomina_extra') ? `
+        <button type="button" class="bubble-trigger" id="pick-budget-month">
+          <div class="bt-left">
+            <div class="icon-box sm" style="background:var(--green-soft); color:var(--green)">${iconSvg('trend', 16)}</div>
+            <div>
+              <span class="bt-caption">Cuenta para el mes de</span>
+              <span class="bt-value">${escapeHtml(budgetLabel)}</span>
+            </div>
+          </div>
+          <span class="bt-chip">Cambiar ${iconSvg('chevron', 13, 2.5)}</span>
+        </button>
+      ` : ''}
+
       <div class="bubble-trigger">
         <div class="bt-left">
           <div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('note', 16)}</div>
@@ -1283,6 +1317,8 @@ function renderAdd() {
       f.type = btn.dataset.type;
       f.categoryId = getCatsByType(f.type)[0].id;
       f.subconcept = getSubconceptsForCat(f.categoryId)[0] || '';
+      const dayNum = Number((f.date || todayStr()).slice(8, 10));
+      f.budgetMonth = (f.categoryId === 'nomina' && dayNum >= 20) ? 'next' : '';
       renderAdd();
     });
   });
@@ -1313,6 +1349,8 @@ function renderAdd() {
         const remembered = state.lastSubByCat && state.lastSubByCat[val];
         f.subconcept = (remembered && catSubs.includes(remembered)) ? remembered : (catSubs[0] || '');
         f.customSub = '';
+        const dayNum = Number((f.date || todayStr()).slice(8, 10));
+        f.budgetMonth = (val === 'nomina' && dayNum >= 20) ? 'next' : '';
         renderAdd();
       }
     });
@@ -1385,7 +1423,37 @@ function renderAdd() {
   if (cs) cs.addEventListener('input', (e) => { f.customSub = e.target.value; });
   const dateInp = document.getElementById('add-date');
   dateInp.addEventListener('click', (e) => e.stopPropagation());
-  dateInp.addEventListener('change', (e) => { f.date = e.target.value; });
+  dateInp.addEventListener('change', (e) => {
+    f.date = e.target.value;
+    if (f.categoryId === 'nomina') {
+      const dayNum = Number((f.date || todayStr()).slice(8, 10));
+      f.budgetMonth = dayNum >= 20 ? 'next' : '';
+    }
+    renderAdd();
+  });
+
+  const pickBudgetBtn = document.getElementById('pick-budget-month');
+  if (pickBudgetBtn) {
+    pickBudgetBtn.addEventListener('click', (e) => {
+      if (Date.now() < ui.bubbleBlockUntil) { e.preventDefault(); return; }
+      const dmk = (f.date || todayStr()).slice(0, 7);
+      const nmk = shiftMonthKey(dmk, 1);
+      const curSel = f.budgetMonth === 'next' ? nmk : (f.budgetMonth || dmk);
+      openBubblePicker({
+        title: '¿Para qué mes cuenta este cobro?',
+        selected: curSel,
+        options: [
+          { value: dmk, label: formatMonthLong(dmk), sub: 'Mismo mes en que lo cobras' },
+          { value: nmk, label: formatMonthLong(nmk), sub: 'Para gastar el mes siguiente' },
+          { value: shiftMonthKey(nmk, 1), label: formatMonthLong(shiftMonthKey(nmk, 1)), sub: 'Dos meses después' }
+        ],
+        onSelect: (val) => {
+          f.budgetMonth = val === nmk ? 'next' : (val === dmk ? '' : val);
+          renderAdd();
+        }
+      });
+    });
+  }
   document.getElementById('add-note').addEventListener('input', (e) => { f.note = e.target.value; });
   document.getElementById('add-save-btn').addEventListener('click', saveNewTransaction);
 }
@@ -1410,12 +1478,18 @@ function saveNewTransaction() {
   }
 
   const txDate = f.date || todayStr();
+  const txDateMonth = txDate.slice(0, 7);
+  const resolvedBudgetMonth = (f.type === 'income' || f.categoryId === 'nomina' || f.categoryId === 'nomina_extra')
+    ? (f.budgetMonth === 'next' ? shiftMonthKey(txDateMonth, 1) : (f.budgetMonth || txDateMonth))
+    : txDateMonth;
+
   const newTx = {
     id: uid(),
     type: f.type,
     categoryId: f.categoryId,
     subconcept,
     goalId: (f.type === 'savings' || isFromSavingsCat(f.categoryId)) ? (f.goalId || '') : '',
+    budgetMonth: resolvedBudgetMonth !== txDateMonth ? resolvedBudgetMonth : '',
     amount,
     date: txDate,
     recurring: !!f.recurring,
@@ -1428,15 +1502,17 @@ function saveNewTransaction() {
   state.lastUsed = { type: f.type, categoryId: f.categoryId, subconcept };
   saveState();
 
-  ui.currentMonth = txDate.slice(0, 7);
+  ui.currentMonth = resolvedBudgetMonth;
   ui.addForm.amount = '';
   ui.addForm.note = '';
   ui.addForm.customSub = '';
   ui.addForm.goalId = '';
+  ui.addForm.budgetMonth = '';
   ui.addForm.subconcept = subconcept;
 
   switchTab('home');
-  showToast(`Guardado · ${formatMoney(amount)}`, 'Deshacer', () => {
+  const monthSuffix = resolvedBudgetMonth !== txDateMonth ? ` → ${formatMonthShort(resolvedBudgetMonth)}` : '';
+  showToast(`Guardado · ${formatMoney(amount)}${monthSuffix}`, 'Deshacer', () => {
     state.transactions = state.transactions.filter(t => t.id !== newTx.id);
     saveState();
     renderActiveView();
@@ -1655,7 +1731,7 @@ function renderHistory() {
 
   const isFiltered = flt.type !== 'all' || flt.categoryId !== 'all';
   const filteredTxs = state.transactions.filter(t => {
-    const mk = (t.date || '').slice(0, 7);
+    const mk = getTxMonth(t);
     if (!monthSet.has(mk)) return false;
     if (flt.type !== 'all' && t.type !== flt.type) return false;
     if (flt.categoryId !== 'all' && t.categoryId !== flt.categoryId) return false;
@@ -1664,7 +1740,7 @@ function renderHistory() {
 
   const series = months.map(mk => {
     if (!isFiltered) return { mk, ...getMonthTotals(mk), val: 0 };
-    const val = filteredTxs.filter(t => (t.date || '').slice(0, 7) === mk).reduce((s, t) => s + (Number(t.amount) || 0), 0);
+    const val = filteredTxs.filter(t => getTxMonth(t) === mk).reduce((s, t) => s + (Number(t.amount) || 0), 0);
     return { mk, val };
   });
 
@@ -1960,17 +2036,28 @@ function openEditTxSheet(txId) {
   const cat = getCat(tx.categoryId);
   let draftSub = tx.subconcept || cat.name;
   let draftRec = !!tx.recurring;
+  let draftBudget = tx.budgetMonth || '';
+  const isPay = tx.type === 'income' || tx.categoryId === 'nomina' || tx.categoryId === 'nomina_extra';
 
   const draw = () => {
     const bodyEl = document.getElementById('sheet-body');
+    const dateVal = (bodyEl && bodyEl.querySelector('#edit-date')) ? bodyEl.querySelector('#edit-date').value : tx.date;
+    const dmk = (dateVal || todayStr()).slice(0, 7);
+    const nmk = shiftMonthKey(dmk, 1);
+    const effBudget = draftBudget || dmk;
+    const budgetLbl = effBudget === nmk ? `Mes siguiente (${formatMonthShort(nmk)})` : formatMonthShort(effBudget);
+
     const saveFromSheet = () => {
       const amtEl = bodyEl.querySelector('#edit-amount');
       const val = parseFloat(String(amtEl ? amtEl.value : tx.amount).replace(',', '.'));
       if (!val || val <= 0) { showToast('Importe no válido'); return false; }
+      const newDate = (bodyEl.querySelector('#edit-date') || {}).value || tx.date;
+      const newDmk = newDate.slice(0, 7);
       tx.amount = val;
       tx.subconcept = draftSub;
-      tx.date = (bodyEl.querySelector('#edit-date') || {}).value || tx.date;
+      tx.date = newDate;
       tx.recurring = draftRec;
+      tx.budgetMonth = (isPay && draftBudget && draftBudget !== newDmk) ? draftBudget : '';
       tx.note = ((bodyEl.querySelector('#edit-note') || {}).value || '').trim();
       saveState();
       renderActiveView();
@@ -1994,8 +2081,14 @@ function openEditTxSheet(txId) {
         </button>
         <div class="bubble-trigger">
           <span class="bt-caption">Fecha</span>
-          <input type="date" id="edit-date" class="bt-input" style="color:var(--accent); font-weight:600" value="${escapeHtml(tx.date)}">
+          <input type="date" id="edit-date" class="bt-input" style="color:var(--accent); font-weight:600" value="${escapeHtml(dateVal)}">
         </div>
+        ${isPay ? `
+          <button type="button" class="bubble-trigger" id="edit-pick-budget">
+            <div><span class="bt-caption">Cuenta para el mes de</span><span class="bt-value">${escapeHtml(budgetLbl)}</span></div>
+            <span class="bt-chip">Cambiar ${iconSvg('chevron', 13, 2.5)}</span>
+          </button>
+        ` : ''}
         <div class="bubble-trigger">
           <span class="bt-caption">Nota</span>
           <input type="text" id="edit-note" class="bt-input" placeholder="Opcional" value="${escapeHtml(tx.note || '')}">
@@ -2021,6 +2114,21 @@ function openEditTxSheet(txId) {
           onSelect: (val) => { draftRec = val === '1'; draw(); }
         });
       });
+      const bBtn = body.querySelector('#edit-pick-budget');
+      if (bBtn) {
+        bBtn.addEventListener('click', () => {
+          openBubblePicker({
+            title: '¿Para qué mes cuenta?',
+            selected: effBudget,
+            options: [
+              { value: dmk, label: formatMonthLong(dmk), sub: 'Mismo mes del cobro' },
+              { value: nmk, label: formatMonthLong(nmk), sub: 'Mes siguiente' },
+              { value: shiftMonthKey(nmk, 1), label: formatMonthLong(shiftMonthKey(nmk, 1)), sub: 'Dos meses después' }
+            ],
+            onSelect: (val) => { draftBudget = val === dmk ? '' : val; draw(); }
+          });
+        });
+      }
       body.querySelector('#edit-delete').addEventListener('click', () => {
         closeSheet(false);
         deleteTransactionById(txId);
