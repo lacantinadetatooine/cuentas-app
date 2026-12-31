@@ -42,7 +42,8 @@ const ICONS = {
   filter: '<polygon points="3 5 21 5 14 13 14 19 10 21 10 13 3 5"/>',
   target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>',
   search: '<circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/>',
-  camera: '<path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.5"/>'
+  camera: '<path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.5"/>',
+  refresh: '<path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/>'
 };
 
 function iconSvg(name, size = 19, sw = 2.05) {
@@ -232,12 +233,14 @@ let state = {
   theme: 'auto',
   categories: structuredClone(DEFAULT_CATEGORIES),
   goals: structuredClone(DEFAULT_GOALS),
+  portfolio: { assets: [], eurPerUsd: 0.92, lastRefresh: '' },
   transactions: [],
   customSubconcepts: {},
   skippedHabits: {}, // { 'YYYY-MM': ['habitKey', ...] }
   hiddenHabits: [], // ['habitKey', ...] eliminados de habituales
   lastSubByCat: {}, // { catId: 'subconcept' }
   uiLastTab: 'home',
+  uiGoalsMode: 'goals', // 'goals' | 'invest'
   uiLastMonth: '',
   cleanedDemoV10: false,
   sdccAddedV10: false,
@@ -250,10 +253,13 @@ let ui = {
   prevTab: 'home',
   currentMonth: getMonthKey(new Date()),
   openCats: new Set(['casa', 'ahorro']),
+  openAssets: new Set(),
+  investRange: 'total', // 'total' | 'ytd'
+  refreshingQuotes: false,
   filters: {
     type: 'all', // 'all' | 'expense' | 'savings' | 'income'
     categoryId: 'all',
-    months: 6, // 3 | 6 | 12
+    months: 6, // 3 | 6 | 12 | 'ytd'
     query: ''
   },
   addForm: {
@@ -333,6 +339,9 @@ function loadState() {
         goals: Array.isArray(parsed.goals) && parsed.goals.length
           ? parsed.goals
           : structuredClone(DEFAULT_GOALS),
+        portfolio: parsed.portfolio && Array.isArray(parsed.portfolio.assets)
+          ? { assets: parsed.portfolio.assets, eurPerUsd: Number(parsed.portfolio.eurPerUsd) || 0.92, lastRefresh: parsed.portfolio.lastRefresh || '' }
+          : { assets: [], eurPerUsd: 0.92, lastRefresh: '' },
         transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
         customSubconcepts: parsed.customSubconcepts || {},
         hiddenHabits: Array.isArray(parsed.hiddenHabits) ? parsed.hiddenHabits : [],
@@ -795,8 +804,13 @@ const TAB_META = {
 
 function renderHeader() {
   const meta = TAB_META[ui.activeTab] || TAB_META.home;
-  document.getElementById('page-title').textContent = meta.title;
-  document.getElementById('header-kicker').textContent = meta.kicker;
+  if (ui.activeTab === 'goals' && state.uiGoalsMode === 'invest') {
+    document.getElementById('page-title').textContent = 'Inversiones';
+    document.getElementById('header-kicker').textContent = 'Acciones y ETFs';
+  } else {
+    document.getElementById('page-title').textContent = meta.title;
+    document.getElementById('header-kicker').textContent = meta.kicker;
+  }
   document.getElementById('current-month-label').textContent = formatMonthShort(ui.currentMonth);
 }
 
@@ -1657,11 +1671,25 @@ function renderProgressRing(pct, color, size = 84, stroke = 8, centerHtml = '') 
 
 function renderGoals() {
   const el = document.getElementById('view-goals');
+  const mode = state.uiGoalsMode === 'invest' ? 'invest' : 'goals';
+  const switcherHtml = `
+    <div class="segmented two" role="tablist">
+      <button type="button" class="seg-btn ${mode === 'goals' ? 'active' : ''}" data-gm="goals">Huchas</button>
+      <button type="button" class="seg-btn ${mode === 'invest' ? 'active' : ''}" data-gm="invest">Inversiones</button>
+    </div>
+  `;
+
+  if (mode === 'invest') {
+    renderInvestments(el, switcherHtml);
+    return;
+  }
+
   const totalSaved = state.goals.reduce((s, g) => s + getGoalSaved(g.id), 0);
   const totalTarget = state.goals.reduce((s, g) => s + (Number(g.target) || 0), 0);
   const globalPct = totalTarget > 0 ? Math.min(100, Math.round((totalSaved / totalTarget) * 100)) : 0;
 
   el.innerHTML = `
+    ${switcherHtml}
     <div class="hero-card">
       <div class="hero-inner goals-hero-flex">
         <div class="goals-hero-left">
@@ -1708,6 +1736,15 @@ function renderGoals() {
     </div>
   `;
 
+  el.querySelectorAll('[data-gm]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.uiGoalsMode = btn.dataset.gm;
+      saveState();
+      renderHeader();
+      renderGoals();
+    });
+  });
+
   document.getElementById('btn-new-goal').addEventListener('click', () => openGoalSheet(null));
   el.querySelectorAll('[data-edit-goal]').forEach(b => b.addEventListener('click', () => openGoalSheet(b.dataset.editGoal)));
   el.querySelectorAll('[data-add-goal]').forEach(b => b.addEventListener('click', () => {
@@ -1722,6 +1759,531 @@ function renderGoals() {
     switchTab('add');
     setTimeout(() => { const inp = document.getElementById('add-amount'); if (inp) inp.focus(); }, 80);
   }));
+}
+
+// ==========================================================
+// INVERSIONES (ACCIONES & ETFs MULTI-PLATAFORMA)
+// ==========================================================
+const DEFAULT_PLATFORMS = ['Trade Republic', 'MyInvestor', 'DEGIRO', 'Interactive Brokers', 'Revolut', 'Indexa Capital', 'Otro'];
+
+function getAssetById(id) {
+  return (state.portfolio.assets || []).find(a => a.id === id) || null;
+}
+
+function fxFactor(currency) {
+  return currency === 'USD' ? (Number(state.portfolio.eurPerUsd) || 0.92) : 1;
+}
+
+function computeAssetStats(asset) {
+  const lots = Array.isArray(asset.lots) ? asset.lots : [];
+  let totalShares = 0;
+  let totalCostNative = 0;
+  for (const l of lots) {
+    const sh = Number(l.shares) || 0;
+    const pr = Number(l.avgPrice) || 0;
+    totalShares += sh;
+    totalCostNative += sh * pr;
+  }
+  const avgPriceNative = totalShares > 0 ? totalCostNative / totalShares : 0;
+  const curPriceNative = Number(asset.currentPrice) > 0 ? Number(asset.currentPrice) : avgPriceNative;
+  const fx = fxFactor(asset.currency || 'EUR');
+  const investedEur = totalCostNative * fx;
+  const valueEur = totalShares * curPriceNative * fx;
+  const pnlEur = valueEur - investedEur;
+  const pnlPct = investedEur > 0 ? (pnlEur / investedEur) * 100 : 0;
+
+  // Rentabilidad del año (YTD): usa ytdPrice si existe; si no, precio medio
+  const refYtdNative = Number(asset.ytdPrice) > 0 ? Number(asset.ytdPrice) : avgPriceNative;
+  const ytdBaseEur = totalShares * refYtdNative * fx;
+  const ytdPnlEur = valueEur - ytdBaseEur;
+  const ytdPnlPct = ytdBaseEur > 0 ? (ytdPnlEur / ytdBaseEur) * 100 : 0;
+
+  return {
+    totalShares, avgPriceNative, curPriceNative,
+    investedEur, valueEur, pnlEur, pnlPct,
+    ytdBaseEur, ytdPnlEur, ytdPnlPct,
+    platformCount: new Set(lots.map(l => l.platform)).size
+  };
+}
+
+async function fetchYahooQuote(symbol) {
+  const encoded = encodeURIComponent(symbol.trim());
+  const targetUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encoded}?range=ytd&interval=1d`;
+  const endpoints = [
+    `https://corsproxy.io/?url=${encodeURIComponent(targetUrl)}`,
+    `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`
+  ];
+  for (const url of endpoints) {
+    try {
+      const resp = await fetch(url, { cache: 'no-store' });
+      if (!resp.ok) continue;
+      const json = await resp.json();
+      const result = json && json.chart && json.chart.result && json.chart.result[0];
+      if (!result || !result.meta) continue;
+      const price = Number(result.meta.regularMarketPrice);
+      const closes = result.indicators && result.indicators.quote && result.indicators.quote[0] && result.indicators.quote[0].close;
+      let ytdFirst = null;
+      if (Array.isArray(closes)) {
+        for (const c of closes) {
+          if (typeof c === 'number' && c > 0) { ytdFirst = c; break; }
+        }
+      }
+      if (price > 0) return { price, ytdPrice: ytdFirst || Number(result.meta.chartPreviousClose) || price, currency: result.meta.currency || '' };
+    } catch {}
+  }
+  return null;
+}
+
+async function refreshPortfolioPrices(manual = false) {
+  const assets = state.portfolio.assets || [];
+  if (!assets.length || ui.refreshingQuotes) {
+    if (manual && !assets.length) showToast('Añade primero una acción o ETF');
+    return;
+  }
+  ui.refreshingQuotes = true;
+  if (ui.activeTab === 'goals' && state.uiGoalsMode === 'invest') renderGoals();
+
+  let updated = 0;
+  try {
+    // Actualizar cambio EUR/USD si hay algún activo en USD
+    if (assets.some(a => a.currency === 'USD')) {
+      const fx = await fetchYahooQuote('EURUSD=X');
+      if (fx && fx.price > 0) {
+        state.portfolio.eurPerUsd = Number((1 / fx.price).toFixed(4));
+      }
+    }
+    for (const a of assets) {
+      if (!a.ticker) continue;
+      const q = await fetchYahooQuote(a.ticker);
+      if (q && q.price > 0) {
+        a.currentPrice = Number(q.price.toFixed(4));
+        if (q.ytdPrice > 0) a.ytdPrice = Number(q.ytdPrice.toFixed(4));
+        a.lastPriceAt = new Date().toISOString();
+        updated++;
+      }
+    }
+    state.portfolio.lastRefresh = new Date().toISOString();
+    saveState();
+  } finally {
+    ui.refreshingQuotes = false;
+  }
+
+  if (ui.activeTab === 'goals' && state.uiGoalsMode === 'invest') renderGoals();
+  if (manual) {
+    showToast(updated > 0 ? `Actualizados ${updated} precio${updated > 1 ? 's' : ''}` : 'No se pudo conectar · puedes editar precios a mano');
+  }
+}
+
+function maybeAutoRefreshPortfolio() {
+  const assets = state.portfolio.assets || [];
+  if (!assets.length || ui.refreshingQuotes) return;
+  const last = state.portfolio.lastRefresh ? new Date(state.portfolio.lastRefresh).getTime() : 0;
+  // Auto-actualizar cada ~6 horas (aprox. 2-3 veces al día)
+  if (Date.now() - last > 6 * 60 * 60 * 1000) {
+    refreshPortfolioPrices(false);
+  }
+}
+
+function formatLastSync(iso) {
+  if (!iso) return 'Sin actualizar';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return 'Sin actualizar';
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())} · ${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`;
+}
+
+function renderInvestments(el, switcherHtml) {
+  const assets = state.portfolio.assets || [];
+  let totalValue = 0, totalInvested = 0, totalYtdBase = 0;
+  const statsMap = new Map();
+  for (const a of assets) {
+    const st = computeAssetStats(a);
+    statsMap.set(a.id, st);
+    totalValue += st.valueEur;
+    totalInvested += st.investedEur;
+    totalYtdBase += st.ytdBaseEur;
+  }
+  const isYtd = ui.investRange === 'ytd';
+  const pnlEur = isYtd ? (totalValue - totalYtdBase) : (totalValue - totalInvested);
+  const pnlBase = isYtd ? totalYtdBase : totalInvested;
+  const pnlPct = pnlBase > 0 ? (pnlEur / pnlBase) * 100 : 0;
+  const pnlCls = pnlEur > 0.01 ? 'pos' : pnlEur < -0.01 ? 'neg' : 'flat';
+  const sign = pnlEur > 0.01 ? '+' : pnlEur < -0.01 ? '−' : '';
+
+  const yearLabel = parseMonthKey(ui.currentMonth).year;
+
+  el.innerHTML = `
+    ${switcherHtml}
+    <div class="hero-card">
+      <div class="hero-inner">
+        <div class="hero-row">
+          <span class="hero-label">Cartera total (${assets.length} activo${assets.length === 1 ? '' : 's'})</span>
+          <span class="pnl-pill ${pnlCls}">${sign}${formatMoney(Math.abs(pnlEur))} (${sign}${Math.abs(pnlPct).toFixed(2)}%)</span>
+        </div>
+        <div class="hero-amount">${formatMoney(totalValue)}</div>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap">
+          <div style="display:flex; gap:6px">
+            <button type="button" class="hero-pill ${!isYtd ? 'pos' : ''}" id="inv-range-total">Total</button>
+            <button type="button" class="hero-pill ${isYtd ? 'pos' : ''}" id="inv-range-ytd">Este año (${yearLabel})</button>
+          </div>
+          <button type="button" class="hero-pill" id="inv-refresh-btn" style="display:inline-flex; align-items:center; gap:5px">
+            <span class="${ui.refreshingQuotes ? 'spin' : ''}" style="display:flex">${iconSvg('refresh', 13, 2.4)}</span>
+            <span>${ui.refreshingQuotes ? 'Actualizando…' : formatLastSync(state.portfolio.lastRefresh)}</span>
+          </button>
+        </div>
+        <div class="hero-legend" style="margin-top:12px">
+          <span>Invertido: ${formatMoney(totalInvested)}</span>
+          <span>1 USD ≈ ${state.portfolio.eurPerUsd} €</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="section-head">
+      <span class="section-title">Acciones y ETFs (multi-plataforma)</span>
+      <button type="button" class="section-link" id="btn-new-asset">+ Añadir activo</button>
+    </div>
+
+    ${assets.length ? `
+      <div class="cat-stack">
+        ${assets.map(a => {
+          const st = statsMap.get(a.id);
+          const curSym = a.currency === 'USD' ? '$' : '€';
+          const pE = isYtd ? st.ytdPnlEur : st.pnlEur;
+          const pP = isYtd ? st.ytdPnlPct : st.pnlPct;
+          const pCls = pE > 0.01 ? 'pos' : pE < -0.01 ? 'neg' : 'flat';
+          const pSign = pE > 0.01 ? '+' : pE < -0.01 ? '−' : '';
+          const isOpen = ui.openAssets.has(a.id);
+          const shortTk = (a.ticker || a.name || '?').slice(0, 4).toUpperCase();
+          return `
+            <div class="cat-card ${isOpen ? 'open' : ''}" data-asset-id="${a.id}">
+              <button type="button" class="cat-head" data-toggle-asset="${a.id}">
+                <div class="ticker-badge ${a.kind === 'etf' ? 'etf' : ''}">${escapeHtml(shortTk)}</div>
+                <div class="cat-meta">
+                  <div class="cat-name">${escapeHtml(a.name)}</div>
+                  <div class="cat-count">${st.totalShares.toLocaleString('es-ES', { maximumFractionDigits: 4 })} típ. · PM ${st.avgPriceNative.toFixed(2)} ${curSym}${st.platformCount > 1 ? ` · ${st.platformCount} plats.` : ''}</div>
+                </div>
+                <div class="cat-right">
+                  <div class="cat-total-col">
+                    <div class="cat-total">${formatMoney(st.valueEur)}</div>
+                    <span class="pnl-pill ${pCls}" style="font-size:10.5px; padding:2px 7px; margin-top:2px">${pSign}${Math.abs(pP).toFixed(1)}%</span>
+                  </div>
+                  <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
+                </div>
+              </button>
+              <div class="cat-body-wrap">
+                <div class="cat-body-inner">
+                  <div class="cat-body">
+                    <div class="insight-pill">
+                      <span>Precio actual: <strong>${st.curPriceNative.toFixed(2)} ${curSym}</strong></span>
+                      <span>${pSign}${formatMoney(Math.abs(pE))}</span>
+                    </div>
+                    ${(a.lots || []).map(l => `
+                      <button type="button" class="lot-row" data-edit-lot="${a.id}|${l.id}" style="width:100%; text-align:left">
+                        <div class="lot-info">
+                          <div class="lot-platform">
+                            <span>${escapeHtml(l.platform)}</span>
+                            ${l.photo ? `<span style="color:var(--accent); display:inline-flex">${iconSvg('camera', 12, 2.2)}</span>` : ''}
+                          </div>
+                          <div class="lot-detail">${Number(l.shares)} típ. × ${Number(l.avgPrice).toFixed(2)} ${curSym} = ${(Number(l.shares) * Number(l.avgPrice)).toFixed(2)} ${curSym}</div>
+                        </div>
+                        <span class="bt-chip" style="padding:4px 9px; font-size:11px">Editar</span>
+                      </button>
+                    `).join('')}
+                    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:4px">
+                      <button type="button" class="bubble-inline-btn" data-add-lot="${a.id}">${iconSvg('plus', 13, 2.6)} Añadir en otra plataforma</button>
+                      <button type="button" class="skip-pill" data-edit-asset="${a.id}" style="padding:8px 13px">Editar / Precio</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    ` : `
+      <div class="glass-card empty-state">
+        <div class="icon-box" style="margin:0 auto; background:var(--indigo-soft); color:var(--indigo)">${iconSvg('trend', 22)}</div>
+        <h3>Centraliza tus acciones y ETFs</h3>
+        <p>Añade una acción o ETF con tus compras en cada plataforma: la app calcula tu <strong>precio promedio real</strong>, tus beneficios/pérdidas y actualiza precios 2–3 veces al día.</p>
+        <button type="button" class="bubble-inline-btn" id="inv-empty-add" style="margin:12px auto 0">${iconSvg('plus', 14, 2.6)} Añadir primera inversión</button>
+      </div>
+    `}
+  `;
+
+  el.querySelectorAll('[data-gm]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.uiGoalsMode = btn.dataset.gm;
+      saveState(); renderHeader(); renderGoals();
+    });
+  });
+
+  document.getElementById('inv-range-total').addEventListener('click', () => { ui.investRange = 'total'; renderGoals(); });
+  document.getElementById('inv-range-ytd').addEventListener('click', () => { ui.investRange = 'ytd'; renderGoals(); });
+  document.getElementById('inv-refresh-btn').addEventListener('click', () => refreshPortfolioPrices(true));
+  document.getElementById('btn-new-asset').addEventListener('click', () => openAssetSheet(null));
+  const emptyAdd = document.getElementById('inv-empty-add');
+  if (emptyAdd) emptyAdd.addEventListener('click', () => openAssetSheet(null));
+
+  el.querySelectorAll('[data-toggle-asset]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.toggleAsset;
+      const card = btn.closest('.cat-card');
+      if (ui.openAssets.has(id)) { ui.openAssets.delete(id); card.classList.remove('open'); }
+      else { ui.openAssets.add(id); card.classList.add('open'); }
+    });
+  });
+  el.querySelectorAll('[data-add-lot]').forEach(btn => {
+    btn.addEventListener('click', (e) => { e.stopPropagation(); openLotSheet(btn.dataset.addLot, null); });
+  });
+  el.querySelectorAll('[data-edit-lot]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const [aid, lid] = btn.dataset.editLot.split('|');
+      openLotSheet(aid, lid);
+    });
+  });
+  el.querySelectorAll('[data-edit-asset]').forEach(btn => {
+    btn.addEventListener('click', (e) => { e.stopPropagation(); openAssetSheet(btn.dataset.editAsset); });
+  });
+
+  maybeAutoRefreshPortfolio();
+}
+
+function openAssetSheet(assetId) {
+  const existing = assetId ? getAssetById(assetId) : null;
+  let draftName = existing ? existing.name : '';
+  let draftTicker = existing ? (existing.ticker || '') : '';
+  let draftCur = existing ? (existing.currency || 'EUR') : 'EUR';
+  let draftKind = existing ? (existing.kind || 'stock') : 'stock';
+  let draftPrice = existing && existing.currentPrice ? String(existing.currentPrice) : '';
+  let draftYtd = existing && existing.ytdPrice ? String(existing.ytdPrice) : '';
+  // Primer lote rápido si es nuevo activo
+  let draftPlatform = 'Trade Republic';
+  let draftShares = '';
+  let draftAvg = '';
+
+  const sync = () => {
+    const b = document.getElementById('sheet-body');
+    const get = (id) => b.querySelector(id);
+    if (get('#as-name')) draftName = get('#as-name').value;
+    if (get('#as-ticker')) draftTicker = get('#as-ticker').value;
+    if (get('#as-price')) draftPrice = get('#as-price').value;
+    if (get('#as-ytd')) draftYtd = get('#as-ytd').value;
+    if (get('#as-shares')) draftShares = get('#as-shares').value;
+    if (get('#as-avg')) draftAvg = get('#as-avg').value;
+  };
+
+  const draw = () => {
+    const saveAsset = () => {
+      sync();
+      const name = draftName.trim();
+      const ticker = draftTicker.trim().toUpperCase();
+      if (!name) { showToast('Escribe un nombre'); return false; }
+      const cp = parseFloat(String(draftPrice).replace(',', '.')) || 0;
+      const yp = parseFloat(String(draftYtd).replace(',', '.')) || 0;
+      if (existing) {
+        existing.name = name; existing.ticker = ticker; existing.currency = draftCur;
+        existing.kind = draftKind; existing.currentPrice = cp; existing.ytdPrice = yp;
+      } else {
+        const lots = [];
+        const sh = parseFloat(String(draftShares).replace(',', '.')) || 0;
+        const av = parseFloat(String(draftAvg).replace(',', '.')) || 0;
+        if (sh > 0 && av > 0) {
+          lots.push({ id: 'lot_' + uid(), platform: draftPlatform, shares: sh, avgPrice: av, photo: '' });
+        }
+        state.portfolio.assets.push({
+          id: 'ast_' + uid(), name, ticker, currency: draftCur, kind: draftKind,
+          currentPrice: cp || av, ytdPrice: yp, lots
+        });
+      }
+      saveState(); renderGoals();
+      showToast(existing ? 'Activo actualizado' : `"${name}" añadido`);
+      if (!existing && ticker) setTimeout(() => refreshPortfolioPrices(false), 150);
+      return true;
+    };
+
+    openSheet(existing ? 'Editar activo' : 'Nuevo activo', `
+      <div class="bubble-grid">
+        <div class="bubble-trigger">
+          <span class="bt-caption">Nombre</span>
+          <input type="text" id="as-name" class="bt-input" placeholder="Ej. Apple, MSCI World…" value="${escapeHtml(draftName)}">
+        </div>
+        <div class="bubble-trigger">
+          <span class="bt-caption">Ticker Yahoo</span>
+          <input type="text" id="as-ticker" class="bt-input" placeholder="Ej. AAPL, VWCE.DE" value="${escapeHtml(draftTicker)}" style="text-transform:uppercase">
+        </div>
+        <button type="button" class="bubble-trigger" id="as-pick-kind">
+          <span class="bt-caption">Tipo</span>
+          <span class="bt-chip">${draftKind === 'etf' ? 'ETF' : 'Acción'} ${iconSvg('chevron', 13, 2.5)}</span>
+        </button>
+        <button type="button" class="bubble-trigger" id="as-pick-cur">
+          <span class="bt-caption">Moneda</span>
+          <span class="bt-chip">${draftCur} ${iconSvg('chevron', 13, 2.5)}</span>
+        </button>
+        <div class="bubble-trigger">
+          <span class="bt-caption">Precio actual</span>
+          <input type="number" step="0.0001" inputmode="decimal" id="as-price" class="bt-input" placeholder="Auto con ticker" value="${escapeHtml(draftPrice)}">
+        </div>
+        <div class="bubble-trigger">
+          <span class="bt-caption">Precio inicio año</span>
+          <input type="number" step="0.0001" inputmode="decimal" id="as-ytd" class="bt-input" placeholder="Auto / Opcional" value="${escapeHtml(draftYtd)}">
+        </div>
+        ${!existing ? `
+          <button type="button" class="bubble-trigger" id="as-pick-plat">
+            <span class="bt-caption">1ª plataforma</span>
+            <span class="bt-chip">${escapeHtml(draftPlatform)} ${iconSvg('chevron', 13, 2.5)}</span>
+          </button>
+          <div class="bubble-trigger">
+            <span class="bt-caption">Títulos / Particip.</span>
+            <input type="number" step="0.0001" inputmode="decimal" id="as-shares" class="bt-input" placeholder="Ej. 5" value="${escapeHtml(draftShares)}">
+          </div>
+          <div class="bubble-trigger">
+            <span class="bt-caption">Precio medio compra</span>
+            <input type="number" step="0.0001" inputmode="decimal" id="as-avg" class="bt-input" placeholder="Ej. 150.50" value="${escapeHtml(draftAvg)}">
+          </div>
+        ` : ''}
+      </div>
+      ${existing ? `<button type="button" class="primary-btn danger" id="as-del">Eliminar activo</button>` : ''}
+    `, (body) => {
+      body.querySelector('#as-pick-kind').addEventListener('click', () => {
+        sync();
+        openBubblePicker({
+          title: 'Tipo', selected: draftKind, chips: true,
+          options: [{ value: 'stock', label: 'Acción' }, { value: 'etf', label: 'ETF' }],
+          onSelect: (v) => { draftKind = v; draw(); }
+        });
+      });
+      body.querySelector('#as-pick-cur').addEventListener('click', () => {
+        sync();
+        openBubblePicker({
+          title: 'Moneda', selected: draftCur, chips: true,
+          options: [{ value: 'EUR', label: 'EUR (€)' }, { value: 'USD', label: 'USD ($)' }],
+          onSelect: (v) => { draftCur = v; draw(); }
+        });
+      });
+      const platBtn = body.querySelector('#as-pick-plat');
+      if (platBtn) {
+        platBtn.addEventListener('click', () => {
+          sync();
+          openBubblePicker({
+            title: 'Plataforma / Broker', selected: draftPlatform, chips: true,
+            options: DEFAULT_PLATFORMS.map(p => ({ value: p, label: p })),
+            onSelect: (v) => { draftPlatform = v; draw(); }
+          });
+        });
+      }
+      const del = body.querySelector('#as-del');
+      if (del) {
+        del.addEventListener('click', () => {
+          state.portfolio.assets = state.portfolio.assets.filter(a => a.id !== existing.id);
+          saveState(); closeSheet(false); renderGoals(); showToast('Activo eliminado');
+        });
+      }
+    }, saveAsset);
+  };
+  draw();
+}
+
+function openLotSheet(assetId, lotId) {
+  const asset = getAssetById(assetId);
+  if (!asset) return;
+  const existing = lotId ? (asset.lots || []).find(l => l.id === lotId) : null;
+  let draftPlatform = existing ? existing.platform : 'MyInvestor';
+  let draftShares = existing ? String(existing.shares) : '';
+  let draftAvg = existing ? String(existing.avgPrice) : '';
+  let draftPhoto = existing ? (existing.photo || '') : '';
+
+  const sync = () => {
+    const b = document.getElementById('sheet-body');
+    const sEl = b.querySelector('#lot-shares');
+    const aEl = b.querySelector('#lot-avg');
+    if (sEl) draftShares = sEl.value;
+    if (aEl) draftAvg = aEl.value;
+  };
+
+  const draw = () => {
+    const saveLot = () => {
+      sync();
+      const shares = parseFloat(String(draftShares).replace(',', '.'));
+      const avgPrice = parseFloat(String(draftAvg).replace(',', '.'));
+      if (!shares || shares <= 0 || !avgPrice || avgPrice <= 0) {
+        showToast('Pon títulos y precio medio válidos'); return false;
+      }
+      if (!Array.isArray(asset.lots)) asset.lots = [];
+      if (existing) {
+        existing.platform = draftPlatform; existing.shares = shares;
+        existing.avgPrice = avgPrice; existing.photo = draftPhoto;
+      } else {
+        asset.lots.push({ id: 'lot_' + uid(), platform: draftPlatform, shares, avgPrice, photo: draftPhoto });
+      }
+      saveState(); renderGoals();
+      showToast('Posición guardada · precio medio recalculado');
+      return true;
+    };
+
+    openSheet(existing ? 'Editar posición' : `Añadir ${asset.name}`, `
+      <div class="bubble-grid">
+        <button type="button" class="bubble-trigger" id="lot-pick-plat">
+          <span class="bt-caption">Plataforma</span>
+          <span class="bt-chip">${escapeHtml(draftPlatform)} ${iconSvg('chevron', 13, 2.5)}</span>
+        </button>
+        <div class="bubble-trigger">
+          <span class="bt-caption">Títulos / Particip.</span>
+          <input type="number" step="0.0001" inputmode="decimal" id="lot-shares" class="bt-input" placeholder="Ej. 3.5" value="${escapeHtml(draftShares)}">
+        </div>
+        <div class="bubble-trigger">
+          <span class="bt-caption">Precio medio (${asset.currency === 'USD' ? '$' : '€'})</span>
+          <input type="number" step="0.0001" inputmode="decimal" id="lot-avg" class="bt-input" placeholder="Ej. 165.20" value="${escapeHtml(draftAvg)}">
+        </div>
+        <div class="bubble-trigger">
+          <div class="bt-left">
+            ${draftPhoto
+              ? `<img src="${draftPhoto}" class="photo-thumb" id="lot-photo-prev" alt="Captura">`
+              : `<div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('camera', 16)}</div>`
+            }
+            <div>
+              <span class="bt-caption">Captura broker</span>
+              <span class="bt-value" style="font-size:13px; color:var(--text-secondary)">${draftPhoto ? 'Toca para ampliar' : 'Opcional'}</span>
+            </div>
+          </div>
+          <div style="display:flex; gap:6px; align-items:center">
+            ${draftPhoto ? `<button type="button" class="skip-pill" id="lot-photo-rem">Quitar</button>` : ''}
+            <label class="bt-chip" style="cursor:pointer; color:var(--accent)">
+              ${draftPhoto ? 'Cambiar' : 'Subir'}
+              <input type="file" id="lot-photo-inp" accept="image/*" hidden>
+            </label>
+          </div>
+        </div>
+      </div>
+      ${existing ? `<button type="button" class="primary-btn danger" id="lot-del">Eliminar posición</button>` : ''}
+    `, (body) => {
+      body.querySelector('#lot-pick-plat').addEventListener('click', () => {
+        sync();
+        openBubblePicker({
+          title: 'Plataforma / Broker', selected: draftPlatform, chips: true,
+          options: DEFAULT_PLATFORMS.map(p => ({ value: p, label: p })),
+          onSelect: (v) => { draftPlatform = v; draw(); }
+        });
+      });
+      const pInp = body.querySelector('#lot-photo-inp');
+      if (pInp) pInp.addEventListener('change', (e) => {
+        const f = e.target.files[0]; if (!f) return;
+        sync();
+        compressImageFile(f, (url) => { draftPhoto = url; draw(); showToast('Captura adjuntada'); });
+      });
+      const pRem = body.querySelector('#lot-photo-rem');
+      if (pRem) pRem.addEventListener('click', () => { sync(); draftPhoto = ''; draw(); });
+      const pPrev = body.querySelector('#lot-photo-prev');
+      if (pPrev) pPrev.addEventListener('click', () => openPhotoLightbox(draftPhoto));
+      const del = body.querySelector('#lot-del');
+      if (del) {
+        del.addEventListener('click', () => {
+          asset.lots = asset.lots.filter(l => l.id !== existing.id);
+          saveState(); closeSheet(false); renderGoals(); showToast('Posición eliminada');
+        });
+      }
+    }, saveLot);
+  };
+  draw();
 }
 
 function openGoalSheet(goalId) {
@@ -1840,10 +2402,19 @@ function openGoalSheet(goalId) {
 function renderHistory() {
   const el = document.getElementById('view-history');
   const flt = ui.filters;
-  const nMonths = flt.months || 6;
+  const curYear = parseMonthKey(ui.currentMonth).year;
+  const curMonthIdx = parseMonthKey(ui.currentMonth).month; // 0..11
+  const isYearMode = flt.months === 'ytd';
+  const nMonths = isYearMode ? (curMonthIdx + 1) : (Number(flt.months) || 6);
   const months = [];
-  for (let i = -(nMonths - 1); i <= 0; i++) months.push(shiftMonthKey(ui.currentMonth, i));
+  if (isYearMode) {
+    // Desde enero del año efectivo (que YA incluye la nómina del 30 dic del año anterior!) hasta el mes actual
+    for (let m = 0; m <= curMonthIdx; m++) months.push(`${curYear}-${pad2(m + 1)}`);
+  } else {
+    for (let i = -(nMonths - 1); i <= 0; i++) months.push(shiftMonthKey(ui.currentMonth, i));
+  }
   const monthSet = new Set(months);
+  const periodLabel = isYearMode ? `Año ${curYear}` : `${nMonths} meses`;
 
   const q = (flt.query || '').trim().toLowerCase();
   const isFiltered = flt.type !== 'all' || flt.categoryId !== 'all' || !!q;
@@ -1894,13 +2465,13 @@ function renderHistory() {
     <div class="filter-bar">
       <button class="filter-pill ${flt.type !== 'all' ? 'active' : ''}" id="flt-type">${iconSvg('filter', 13, 2.4)} ${typeLabels[flt.type]}</button>
       <button class="filter-pill ${flt.categoryId !== 'all' ? 'active' : ''}" id="flt-cat">${escapeHtml(catLabel)}</button>
-      <button class="filter-pill" id="flt-months">${nMonths} meses</button>
+      <button class="filter-pill" id="flt-months">${periodLabel}</button>
       ${isFiltered ? `<button class="filter-pill" id="flt-reset" style="color:var(--red)">Limpiar</button>` : ''}
     </div>
 
     <div class="glass-card">
       <div class="section-head" style="padding:0 0 6px">
-        <span class="section-title">${isFiltered ? `Evolución · ${escapeHtml(catLabel !== 'Todas las categorías' ? catLabel : typeLabels[flt.type])}` : `Últimos ${nMonths} meses`}</span>
+        <span class="section-title">${isFiltered ? `Evolución · ${escapeHtml(catLabel !== 'Todas las categorías' ? catLabel : typeLabels[flt.type])}` : (isYearMode ? `Año ${curYear} (ciclo nómina)` : `Últimos ${nMonths} meses`)}</span>
         <span class="pill-tag" style="background:var(--fill); color:var(--text-secondary)">${filteredTxs.length} mov.</span>
       </div>
       ${state.transactions.length === 0 ? `
@@ -2000,7 +2571,7 @@ function renderHistory() {
         <div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('settings', 18)}</div>
         <div class="cat-meta">
           <div class="cat-name">Ajustes y datos</div>
-          <div class="cat-count">Tus datos se guardan en este dispositivo · v13</div>
+          <div class="cat-count">Tus datos se guardan en este dispositivo · v14</div>
         </div>
         <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
       </button>
@@ -2078,13 +2649,14 @@ function renderHistory() {
 
   document.getElementById('flt-months').addEventListener('click', () => {
     openBubblePicker({
-      title: 'Periodo', selected: String(nMonths), chips: true,
+      title: 'Periodo', selected: String(flt.months),
       options: [
-        { value: '3', label: '3 meses' },
-        { value: '6', label: '6 meses' },
-        { value: '12', label: '12 meses' }
+        { value: 'ytd', label: `Este año (${curYear})`, sub: 'Desde la nómina de final del año anterior' },
+        { value: '3', label: 'Últimos 3 meses' },
+        { value: '6', label: 'Últimos 6 meses' },
+        { value: '12', label: 'Últimos 12 meses' }
       ],
-      onSelect: (v) => { flt.months = Number(v); renderHistory(); }
+      onSelect: (v) => { flt.months = v === 'ytd' ? 'ytd' : Number(v); renderHistory(); }
     });
   });
 
