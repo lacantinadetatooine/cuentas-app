@@ -242,6 +242,7 @@ let state = {
   lastSubByCat: {}, // { catId: 'subconcept' }
   uiLastTab: 'home',
   uiGoalsMode: 'goals', // 'goals' | 'invest'
+  uiInvestLayout: 'grid', // 'grid' | 'list'
   uiLastMonth: '',
   privacyMode: false,
   cleanedDemoV10: false,
@@ -257,6 +258,7 @@ let ui = {
   openCats: new Set(['casa', 'ahorro']),
   openAssets: new Set(),
   investRange: 'total', // 'total' | 'ytd'
+  investQuery: '',
   refreshingQuotes: false,
   filters: {
     type: 'all', // 'all' | 'expense' | 'savings' | 'income'
@@ -1834,11 +1836,15 @@ async function fetchYahooQuote(symbol) {
   const targetUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encoded}?range=ytd&interval=1d`;
   const endpoints = [
     `https://corsproxy.io/?url=${encodeURIComponent(targetUrl)}`,
-    `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`
+    `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`,
+    `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(targetUrl)}`
   ];
   for (const url of endpoints) {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 6500) : null;
     try {
-      const resp = await fetch(url, { cache: 'no-store' });
+      const resp = await fetch(url, { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined });
+      if (timer) clearTimeout(timer);
       if (!resp.ok) continue;
       const json = await resp.json();
       const result = json && json.chart && json.chart.result && json.chart.result[0];
@@ -1852,7 +1858,9 @@ async function fetchYahooQuote(symbol) {
         }
       }
       if (price > 0) return { price, ytdPrice: ytdFirst || Number(result.meta.chartPreviousClose) || price, currency: result.meta.currency || '' };
-    } catch {}
+    } catch {
+      if (timer) clearTimeout(timer);
+    }
   }
   return null;
 }
@@ -1914,11 +1922,193 @@ function formatLastSync(iso) {
   return `${pad2(d.getHours())}:${pad2(d.getMinutes())} · ${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`;
 }
 
-function renderInvestments(el, switcherHtml) {
+function canonicalAssetKey(asset) {
+  const txt = stripAccents(`${asset.name || ''} ${asset.ticker || ''}`);
+  if (txt.includes('novo') || /\b(nvo|nov)\b/.test(txt)) return 'grp_novo';
+  if (txt.includes('google') || txt.includes('alphabet') || /\b(googl|goog)\b/.test(txt)) return 'grp_googl';
+  if (txt.includes('disney') || /\bdis\b/.test(txt)) return 'grp_dis';
+  if (txt.includes('celsius') || /\bcelh\b/.test(txt)) return 'grp_celh';
+  for (const st of KNOWN_STOCKS) {
+    if (st.match.some(m => txt.includes(m)) || (asset.ticker && asset.ticker.toUpperCase().startsWith(st.ticker.split('.')[0]))) {
+      return `grp_${st.ticker.split('.')[0].toLowerCase()}`;
+    }
+  }
+  return `name_${stripAccents(asset.name || asset.ticker || asset.id).replace(/[^a-z0-9]/g, '')}`;
+}
+
+function findDuplicateGroups() {
+  const map = new Map();
+  for (const a of (state.portfolio.assets || [])) {
+    const k = canonicalAssetKey(a);
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(a);
+  }
+  return [...map.values()].filter(arr => arr.length >= 2);
+}
+
+function mergeTwoAssets(targetId, sourceId) {
+  const target = getAssetById(targetId);
+  const source = getAssetById(sourceId);
+  if (!target || !source || target.id === source.id) return false;
+  const srcFx = fxFactor(source.currency || 'USD');
+  const tgtFx = fxFactor(target.currency || 'USD');
+  const ratio = tgtFx > 0 ? (srcFx / tgtFx) : 1;
+
+  if (!Array.isArray(target.lots)) target.lots = [];
+  for (const l of (source.lots || [])) {
+    const convertedPrice = (Number(l.avgPrice) || 0) * ratio;
+    target.lots.push({
+      ...l,
+      id: 'lot_' + uid(),
+      platform: l.platform + (source.ticker && source.ticker !== target.ticker ? ` (${source.ticker})` : ''),
+      avgPrice: Number(convertedPrice.toFixed(4))
+    });
+  }
+  if ((!target.currentPrice || target.currentPrice <= 0) && source.currentPrice > 0) {
+    target.currentPrice = Number((source.currentPrice * ratio).toFixed(4));
+  }
+  state.portfolio.assets = state.portfolio.assets.filter(a => a.id !== source.id);
+  saveState();
+  return true;
+}
+
+function openMergeAssetsSheet(defaultTargetId = null) {
   const assets = state.portfolio.assets || [];
+  if (assets.length < 2) { showToast('Necesitas al menos 2 activos para agrupar'); return; }
+  const dupGroups = findDuplicateGroups();
+  let targetId = defaultTargetId || (dupGroups[0] ? dupGroups[0][0].id : assets[0].id);
+  const selected = new Set(
+    dupGroups.length && !defaultTargetId
+      ? dupGroups[0].slice(1).map(a => a.id)
+      : []
+  );
+
+  const draw = () => {
+    const target = getAssetById(targetId) || assets[0];
+    const doMerge = () => {
+      const ids = [...selected].filter(id => id !== target.id);
+      if (!ids.length) { showToast('Marca al menos otro activo para agrupar'); return false; }
+      for (const sid of ids) mergeTwoAssets(target.id, sid);
+      saveState();
+      renderGoals();
+      showToast(`Agrupados en ${target.name} · precio medio recalculado`);
+      return true;
+    };
+
+    openSheet('Agrupar en un ticker', `
+      <div class="imp-summary" style="flex-direction:column; align-items:stretch; gap:4px">
+        <span style="font-size:12px; color:var(--text-secondary)">Activo principal (donde se juntará todo):</span>
+        <strong style="color:var(--accent)">${escapeHtml(target.name)} (${escapeHtml(target.ticker || target.currency)})</strong>
+      </div>
+      <div class="imp-list">
+        ${assets.filter(a => a.id !== target.id).map(a => {
+          const on = selected.has(a.id);
+          return `
+            <button type="button" class="imp-row" data-mg-id="${a.id}" style="width:100%; text-align:left">
+              <div class="imp-check ${on ? 'on' : ''}">${iconSvg('check', 12, 3)}</div>
+              <div class="imp-info">
+                <div class="imp-title">${escapeHtml(a.name)} ${a.ticker ? `(${escapeHtml(a.ticker)})` : ''}</div>
+                <div class="imp-meta"><span>${(a.lots || []).length} pos.</span><span>${a.currency}</span></div>
+              </div>
+            </button>
+          `;
+        }).join('')}
+      </div>
+      <p style="font-size:11.5px; color:var(--text-tertiary); text-align:center">Si mezclas EUR y USD, se convierte automáticamente a <strong>${target.currency}</strong>. Pulsa <strong>Listo</strong> arriba para agrupar.</p>
+    `, (body) => {
+      body.querySelectorAll('[data-mg-id]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.mgId;
+          if (selected.has(id)) selected.delete(id);
+          else selected.add(id);
+          draw();
+        });
+      });
+    }, doMerge);
+  };
+  draw();
+}
+
+function openAssetDetailSheet(assetId) {
+  const a = getAssetById(assetId);
+  if (!a) return;
+  const st = computeAssetStats(a);
+  const isYtd = ui.investRange === 'ytd';
+  const curSym = a.currency === 'USD' ? '$' : '€';
+  const pE = isYtd ? st.ytdPnlEur : st.pnlEur;
+  const pP = isYtd ? st.ytdPnlPct : st.pnlPct;
+  const pCls = pE > 0.01 ? 'pos' : pE < -0.01 ? 'neg' : 'flat';
+  const pSign = pE > 0.01 ? '+' : pE < -0.01 ? '−' : '';
+  const ringCol = pE > 0.01 ? '#16A34A' : pE < -0.01 ? '#E11D48' : '#8E8E93';
+  const ringPct = Math.min(100, Math.max(8, Math.abs(pP) * 2));
+
+  openSheet(a.name, `
+    <div style="display:flex; align-items:center; gap:14px; background:var(--fill); padding:14px; border-radius:20px">
+      ${renderProgressRing(ringPct, ringCol, 74, 7, `<span style="font-size:12px; font-weight:800; color:${ringCol}">${pSign}${Math.abs(pP).toFixed(1)}%</span>`)}
+      <div style="flex:1; min-width:0">
+        <div style="font-size:22px; font-weight:750; font-variant-numeric:tabular-nums">${formatMoney(st.valueEur)}</div>
+        <div style="font-size:12.5px; color:var(--text-secondary)">${st.totalShares.toLocaleString('es-ES', { maximumFractionDigits: 4 })} típ. · PM ${st.avgPriceNative.toFixed(2)} ${curSym}</div>
+        <div style="margin-top:4px"><span class="pnl-pill ${pCls}" style="font-size:11px; padding:2px 8px">${pSign}${formatMoney(Math.abs(pE))} · Actual ${st.curPriceNative.toFixed(2)} ${curSym}</span></div>
+      </div>
+    </div>
+    <div style="display:flex; flex-direction:column; gap:7px">
+      ${(a.lots || []).map(l => `
+        <button type="button" class="lot-row" data-det-lot="${a.id}|${l.id}" style="width:100%; text-align:left">
+          <div class="lot-info">
+            <div class="lot-platform">
+              <span>${escapeHtml(l.platform)}</span>
+              ${l.photo ? `<span style="color:var(--accent); display:inline-flex">${iconSvg('camera', 12, 2.2)}</span>` : ''}
+            </div>
+            <div class="lot-detail">${Number(l.shares)} típ. × ${Number(l.avgPrice).toFixed(2)} ${curSym} = ${(Number(l.shares) * Number(l.avgPrice)).toFixed(2)} ${curSym}</div>
+          </div>
+          <span class="bt-chip" style="padding:4px 9px; font-size:11px">Editar</span>
+        </button>
+      `).join('')}
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap">
+      <button type="button" class="bubble-inline-btn" id="det-add-lot" style="margin:0">${iconSvg('plus', 13, 2.6)} Otra plataforma</button>
+      <button type="button" class="skip-pill" id="det-edit-asset" style="padding:8px 13px">Editar / Precio</button>
+      ${(state.portfolio.assets || []).length >= 2 ? `<button type="button" class="skip-pill" id="det-merge" style="padding:8px 13px; color:var(--indigo)">Agrupar</button>` : ''}
+    </div>
+  `, (body) => {
+    body.querySelectorAll('[data-det-lot]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const [aid, lid] = btn.dataset.detLot.split('|');
+        closeSheet(false);
+        setTimeout(() => openLotSheet(aid, lid), 120);
+      });
+    });
+    body.querySelector('#det-add-lot').addEventListener('click', () => {
+      closeSheet(false);
+      setTimeout(() => openLotSheet(a.id, null), 120);
+    });
+    body.querySelector('#det-edit-asset').addEventListener('click', () => {
+      closeSheet(false);
+      setTimeout(() => openAssetSheet(a.id), 120);
+    });
+    const mg = body.querySelector('#det-merge');
+    if (mg) {
+      mg.addEventListener('click', () => {
+        closeSheet(false);
+        setTimeout(() => openMergeAssetsSheet(a.id), 120);
+      });
+    }
+  });
+}
+
+function renderInvestments(el, switcherHtml) {
+  const allAssets = state.portfolio.assets || [];
+  const q = (ui.investQuery || '').trim().toLowerCase();
+  const assets = q
+    ? allAssets.filter(a => {
+        const plats = (a.lots || []).map(l => l.platform).join(' ');
+        return `${a.name} ${a.ticker || ''} ${plats}`.toLowerCase().includes(q);
+      })
+    : allAssets;
+
   let totalValue = 0, totalInvested = 0, totalYtdBase = 0;
   const statsMap = new Map();
-  for (const a of assets) {
+  for (const a of allAssets) {
     const st = computeAssetStats(a);
     statsMap.set(a.id, st);
     totalValue += st.valueEur;
@@ -1933,13 +2123,15 @@ function renderInvestments(el, switcherHtml) {
   const sign = pnlEur > 0.01 ? '+' : pnlEur < -0.01 ? '−' : '';
 
   const yearLabel = parseMonthKey(ui.currentMonth).year;
+  const layout = state.uiInvestLayout === 'list' ? 'list' : 'grid';
+  const dupGroups = findDuplicateGroups();
 
   el.innerHTML = `
     ${switcherHtml}
     <div class="hero-card">
       <div class="hero-inner">
         <div class="hero-row">
-          <span class="hero-label">Cartera total (${assets.length} activo${assets.length === 1 ? '' : 's'})</span>
+          <span class="hero-label">Cartera total (${allAssets.length} activo${allAssets.length === 1 ? '' : 's'})</span>
           <span class="pnl-pill ${pnlCls}">${sign}${formatMoney(Math.abs(pnlEur))} (${sign}${Math.abs(pnlPct).toFixed(2)}%)</span>
         </div>
         <div class="hero-amount">${formatMoney(totalValue)}</div>
@@ -1960,15 +2152,58 @@ function renderInvestments(el, switcherHtml) {
       </div>
     </div>
 
+    ${allAssets.length ? `
+      <div class="search-pill">
+        <span style="color:var(--text-tertiary); display:flex">${iconSvg('search', 16, 2.2)}</span>
+        <input type="search" id="inv-search" placeholder="Buscar acción, ticker o plataforma…" value="${escapeHtml(ui.investQuery || '')}">
+        ${ui.investQuery ? `<button type="button" class="search-clear" id="inv-search-clear">×</button>` : ''}
+      </div>
+    ` : ''}
+
+    ${dupGroups.length ? `
+      <button type="button" class="merge-banner" id="inv-merge-dup">
+        <span>Detectadas ${dupGroups.length} acción(es) repetida(s) (${dupGroups.map(g => g[0].name).join(', ')})</span>
+        <span class="mini-pill-btn" style="background:var(--indigo-soft); color:var(--indigo); padding:5px 10px">Agrupar</span>
+      </button>
+    ` : ''}
+
     <div class="section-head">
-      <span class="section-title">Acciones y ETFs (multi-plataforma)</span>
+      <div style="display:flex; align-items:center; gap:8px">
+        <span class="section-title">Activos</span>
+        ${allAssets.length ? `<button type="button" class="layout-toggle" id="inv-layout-toggle">${layout === 'grid' ? 'Lista' : 'Cuadrícula'}</button>` : ''}
+      </div>
       <div style="display:flex; gap:10px; align-items:center">
+        ${allAssets.length >= 2 ? `<button type="button" class="section-link" id="btn-merge-any" style="color:var(--indigo)">Agrupar</button>` : ''}
         <button type="button" class="section-link" id="btn-scan-stock" style="display:inline-flex; align-items:center; gap:4px">${iconSvg('camera', 13, 2.4)} Foto</button>
         <button type="button" class="section-link" id="btn-new-asset">+ Manual</button>
       </div>
     </div>
 
-    ${assets.length ? `
+    ${assets.length ? (layout === 'grid' ? `
+      <div class="inv-grid">
+        ${assets.map(a => {
+          const st = statsMap.get(a.id);
+          const pE = isYtd ? st.ytdPnlEur : st.pnlEur;
+          const pP = isYtd ? st.ytdPnlPct : st.pnlPct;
+          const pSign = pE > 0.01 ? '+' : pE < -0.01 ? '−' : '';
+          const ringCol = pE > 0.01 ? '#16A34A' : pE < -0.01 ? '#E11D48' : '#8E8E93';
+          const ringFill = Math.min(100, Math.max(8, Math.abs(pP) * 2.2));
+          const shortTk = (a.ticker || a.name || '?').split('.')[0].slice(0, 5).toUpperCase();
+          const center = `
+            <span style="font-size:11.5px; font-weight:800; letter-spacing:-0.02em; color:var(--text)">${escapeHtml(shortTk)}</span>
+            <span class="goal-ring-pct" style="color:${ringCol}">${pSign}${Math.abs(pP).toFixed(1)}%</span>
+          `;
+          return `
+            <button type="button" class="inv-tile" data-open-detail="${a.id}">
+              ${renderProgressRing(ringFill, ringCol, 86, 8, center)}
+              <div class="inv-tile-name">${escapeHtml(a.name)}</div>
+              <div class="inv-tile-val">${formatMoney(st.valueEur)}</div>
+              <div class="inv-tile-sub">${pSign}${formatMoney(Math.abs(pE))}${st.platformCount > 1 ? ` · ${st.platformCount} plats.` : ''}</div>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    ` : `
       <div class="cat-stack">
         ${assets.map(a => {
           const st = statsMap.get(a.id);
@@ -1978,7 +2213,7 @@ function renderInvestments(el, switcherHtml) {
           const pCls = pE > 0.01 ? 'pos' : pE < -0.01 ? 'neg' : 'flat';
           const pSign = pE > 0.01 ? '+' : pE < -0.01 ? '−' : '';
           const isOpen = ui.openAssets.has(a.id);
-          const shortTk = (a.ticker || a.name || '?').slice(0, 4).toUpperCase();
+          const shortTk = (a.ticker || a.name || '?').split('.')[0].slice(0, 4).toUpperCase();
           return `
             <div class="cat-card ${isOpen ? 'open' : ''}" data-asset-id="${a.id}">
               <button type="button" class="cat-head" data-toggle-asset="${a.id}">
@@ -2025,15 +2260,17 @@ function renderInvestments(el, switcherHtml) {
           `;
         }).join('')}
       </div>
-    ` : `
+    `) : `
       <div class="glass-card empty-state">
         <div class="icon-box" style="margin:0 auto; background:var(--indigo-soft); color:var(--indigo)">${iconSvg('trend', 22)}</div>
-        <h3>Centraliza tus acciones y ETFs</h3>
-        <p>Añade una acción o ETF con tus compras en cada plataforma: la app calcula tu <strong>precio promedio real</strong>, tus beneficios/pérdidas y actualiza precios 2–3 veces al día.</p>
-        <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-top:12px">
-          <button type="button" class="bubble-inline-btn" id="inv-empty-scan" style="margin:0">${iconSvg('camera', 14, 2.4)} Subir captura (auto)</button>
-          <button type="button" class="bubble-inline-btn" id="inv-empty-add" style="margin:0; background:var(--fill); color:var(--text)">${iconSvg('plus', 14, 2.6)} Añadir manual</button>
-        </div>
+        <h3>${q ? 'Sin resultados' : 'Centraliza tus acciones y ETFs'}</h3>
+        <p>${q ? 'Prueba con otro nombre, ticker o broker.' : 'Añade tus compras de Trading 212 u otros brokers: calcula tu precio medio real, beneficios/pérdidas y actualiza precios automáticamente.'}</p>
+        ${!q ? `
+          <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-top:12px">
+            <button type="button" class="bubble-inline-btn" id="inv-empty-scan" style="margin:0">${iconSvg('camera', 14, 2.4)} Subir captura (auto)</button>
+            <button type="button" class="bubble-inline-btn" id="inv-empty-add" style="margin:0; background:var(--fill); color:var(--text)">${iconSvg('plus', 14, 2.6)} Añadir manual</button>
+          </div>
+        ` : ''}
       </div>
     `}
   `;
@@ -2045,6 +2282,32 @@ function renderInvestments(el, switcherHtml) {
     });
   });
 
+  const invSearch = document.getElementById('inv-search');
+  if (invSearch) {
+    invSearch.addEventListener('input', (e) => {
+      const pos = e.target.selectionStart;
+      ui.investQuery = e.target.value;
+      renderGoals();
+      const again = document.getElementById('inv-search');
+      if (again) { again.focus(); try { again.setSelectionRange(pos, pos); } catch {} }
+    });
+  }
+  const invClr = document.getElementById('inv-search-clear');
+  if (invClr) invClr.addEventListener('click', () => { ui.investQuery = ''; renderGoals(); });
+
+  const layToggle = document.getElementById('inv-layout-toggle');
+  if (layToggle) {
+    layToggle.addEventListener('click', () => {
+      state.uiInvestLayout = layout === 'grid' ? 'list' : 'grid';
+      saveState(); renderGoals();
+    });
+  }
+
+  const mergeDup = document.getElementById('inv-merge-dup');
+  if (mergeDup) mergeDup.addEventListener('click', () => openMergeAssetsSheet(null));
+  const mergeAny = document.getElementById('btn-merge-any');
+  if (mergeAny) mergeAny.addEventListener('click', () => openMergeAssetsSheet(null));
+
   document.getElementById('inv-range-total').addEventListener('click', () => { ui.investRange = 'total'; renderGoals(); });
   document.getElementById('inv-range-ytd').addEventListener('click', () => { ui.investRange = 'ytd'; renderGoals(); });
   document.getElementById('inv-refresh-btn').addEventListener('click', () => refreshPortfolioPrices(true));
@@ -2055,6 +2318,9 @@ function renderInvestments(el, switcherHtml) {
   const emptyAdd = document.getElementById('inv-empty-add');
   if (emptyAdd) emptyAdd.addEventListener('click', () => openAssetSheet(null));
 
+  el.querySelectorAll('[data-open-detail]').forEach(btn => {
+    btn.addEventListener('click', () => openAssetDetailSheet(btn.dataset.openDetail));
+  });
   el.querySelectorAll('[data-toggle-asset]').forEach(btn => {
     btn.addEventListener('click', () => {
       const id = btn.dataset.toggleAsset;
@@ -2084,7 +2350,7 @@ function openAssetSheet(assetId, prefill = null) {
   const existing = assetId ? getAssetById(assetId) : null;
   let draftName = existing ? existing.name : (prefill && prefill.name ? prefill.name : '');
   let draftTicker = existing ? (existing.ticker || '') : (prefill && prefill.ticker ? prefill.ticker : '');
-  let draftCur = existing ? (existing.currency || 'EUR') : (prefill && prefill.currency ? prefill.currency : 'EUR');
+  let draftCur = existing ? (existing.currency || 'USD') : (prefill && prefill.currency ? prefill.currency : 'USD');
   let draftKind = existing ? (existing.kind || 'stock') : (prefill && prefill.kind ? prefill.kind : 'stock');
   let draftPrice = existing && existing.currentPrice ? String(existing.currentPrice) : (prefill && prefill.currentPrice ? String(prefill.currentPrice) : '');
   let draftYtd = existing && existing.ytdPrice ? String(existing.ytdPrice) : '';
@@ -2642,7 +2908,7 @@ function renderHistory() {
         <div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('settings', 18)}</div>
         <div class="cat-meta">
           <div class="cat-name">Ajustes y datos</div>
-          <div class="cat-count">Tus datos se guardan en este dispositivo · v20</div>
+          <div class="cat-count">Tus datos se guardan en este dispositivo · v21</div>
         </div>
         <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
       </button>
@@ -3473,7 +3739,9 @@ function loadTesseract() {
 
 const KNOWN_STOCKS = [
   { match: ['walt disney', 'disney'], name: 'Walt Disney', ticker: 'DIS', currency: 'USD', kind: 'stock' },
-  { match: ['alphabet', 'google'], name: 'Alphabet (Google)', ticker: 'GOOGL', currency: 'USD', kind: 'stock' },
+  { match: ['celsius', 'celh'], name: 'Celsius Holdings', ticker: 'CELH', currency: 'USD', kind: 'stock' },
+  { match: ['novo nordisk', 'novo-b', 'nvo', 'nov.de', 'nov '], name: 'Novo Nordisk', ticker: 'NVO', currency: 'USD', kind: 'stock' },
+  { match: ['alphabet', 'google', 'googl', 'goog'], name: 'Alphabet (Google)', ticker: 'GOOGL', currency: 'USD', kind: 'stock' },
   { match: ['apple'], name: 'Apple', ticker: 'AAPL', currency: 'USD', kind: 'stock' },
   { match: ['microsoft'], name: 'Microsoft', ticker: 'MSFT', currency: 'USD', kind: 'stock' },
   { match: ['amazon'], name: 'Amazon', ticker: 'AMZN', currency: 'USD', kind: 'stock' },
@@ -3513,7 +3781,7 @@ function parseBrokerOcrText(text) {
     name: '',
     ticker: '',
     kind: (low.includes('etf') || low.includes('ucits') || low.includes('msci') || low.includes('s&p') || low.includes('vwce')) ? 'etf' : 'stock',
-    currency: raw.includes('$') && !raw.includes('€') ? 'USD' : 'EUR',
+    currency: raw.includes('€') && !raw.includes('$') ? 'EUR' : 'USD',
     platform: 'Trading 212',
     shares: '',
     avgPrice: '',
