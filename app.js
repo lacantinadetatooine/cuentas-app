@@ -1831,7 +1831,26 @@ function computeAssetStats(asset) {
   };
 }
 
-async function fetchYahooQuote(symbol) {
+const YAHOO_SYMBOL_ALIASES = {
+  'SXR8': 'SXR8.DE',
+  'EUNL': 'EUNL.DE',
+  'VWCE': 'VWCE.DE',
+  'VUAA': 'VUAA.DE',
+  'IS3N': 'IS3N.DE',
+  'ZPRV': 'ZPRV.DE',
+  'MEUD': 'MEUD.PA',
+  'SGLD': 'SGLD.MI',
+  'IWDA': 'IWDA.AS',
+  'CSPX': 'CSPX.AS',
+  'SWDA': 'SWDA.L',
+  'EQQQ': 'EQQQ.DE',
+  'QDVE': 'QDVE.DE',
+  'NOV': 'NOV.DE',
+  'NOVO': 'NOVO-B.CO',
+  'CELSIUS': 'CELH'
+};
+
+async function fetchYahooSingle(symbol) {
   const encoded = encodeURIComponent(symbol.trim());
   const targetUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encoded}?range=ytd&interval=1d`;
   const endpoints = [
@@ -1841,7 +1860,7 @@ async function fetchYahooQuote(symbol) {
   ];
   for (const url of endpoints) {
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = ctrl ? setTimeout(() => ctrl.abort(), 6500) : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 5500) : null;
     try {
       const resp = await fetch(url, { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined });
       if (timer) clearTimeout(timer);
@@ -1857,10 +1876,38 @@ async function fetchYahooQuote(symbol) {
           if (typeof c === 'number' && c > 0) { ytdFirst = c; break; }
         }
       }
-      if (price > 0) return { price, ytdPrice: ytdFirst || Number(result.meta.chartPreviousClose) || price, currency: result.meta.currency || '' };
+      if (price > 0) {
+        return {
+          symbol: symbol.trim().toUpperCase(),
+          price,
+          ytdPrice: ytdFirst || Number(result.meta.chartPreviousClose) || price,
+          currency: result.meta.currency || ''
+        };
+      }
     } catch {
       if (timer) clearTimeout(timer);
     }
+  }
+  return null;
+}
+
+async function fetchYahooQuote(symbol) {
+  const clean = String(symbol || '').trim().toUpperCase();
+  if (!clean) return null;
+
+  const candidates = [];
+  if (YAHOO_SYMBOL_ALIASES[clean]) candidates.push(YAHOO_SYMBOL_ALIASES[clean]);
+  candidates.push(clean);
+  if (!clean.includes('.') && clean !== 'EURUSD=X') {
+    for (const suf of ['.DE', '.AS', '.MC', '.MI', '.PA']) {
+      const c = `${clean}${suf}`;
+      if (!candidates.includes(c)) candidates.push(c);
+    }
+  }
+
+  for (const sym of candidates) {
+    const q = await fetchYahooSingle(sym);
+    if (q && q.price > 0) return q;
   }
   return null;
 }
@@ -1884,9 +1931,13 @@ async function refreshPortfolioPrices(manual = false) {
       }
     }
     for (const a of assets) {
-      if (!a.ticker) continue;
-      const q = await fetchYahooQuote(a.ticker);
+      const lookup = a.ticker || a.name;
+      if (!lookup) continue;
+      const q = await fetchYahooQuote(lookup);
       if (q && q.price > 0) {
+        if (q.symbol && (!a.ticker || a.ticker.toUpperCase() !== q.symbol) && !a.ticker.includes('.')) {
+          a.ticker = q.symbol;
+        }
         a.currentPrice = Number(q.price.toFixed(4));
         if (q.ytdPrice > 0) a.ytdPrice = Number(q.ytdPrice.toFixed(4));
         a.lastPriceAt = new Date().toISOString();
@@ -2908,7 +2959,7 @@ function renderHistory() {
         <div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('settings', 18)}</div>
         <div class="cat-meta">
           <div class="cat-name">Ajustes y datos</div>
-          <div class="cat-count">Tus datos se guardan en este dispositivo · v21</div>
+          <div class="cat-count">Tus datos se guardan en este dispositivo · v22</div>
         </div>
         <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
       </button>
@@ -3766,7 +3817,7 @@ const KNOWN_STOCKS = [
   { match: ['berkshire'], name: 'Berkshire Hathaway', ticker: 'BRK-B', currency: 'USD', kind: 'stock' },
   { match: ['vwce', 'ftse all-world', 'vanguard ftse all'], name: 'Vanguard FTSE All-World', ticker: 'VWCE.DE', currency: 'EUR', kind: 'etf' },
   { match: ['iwda', 'swda', 'msci world'], name: 'MSCI World ETF', ticker: 'IWDA.AS', currency: 'EUR', kind: 'etf' },
-  { match: ['vuaa', 'cspx', 's&p 500', 'sp500'], name: 'S&P 500 ETF', ticker: 'VUAA.DE', currency: 'EUR', kind: 'etf' },
+  { match: ['sxr8', 'vuaa', 'cspx', 's&p 500', 'sp500'], name: 'S&P 500 ETF', ticker: 'SXR8.DE', currency: 'EUR', kind: 'etf' },
   { match: ['inditex'], name: 'Inditex', ticker: 'ITX.MC', currency: 'EUR', kind: 'stock' },
   { match: ['santander'], name: 'Banco Santander', ticker: 'SAN.MC', currency: 'EUR', kind: 'stock' },
   { match: ['bbva'], name: 'BBVA', ticker: 'BBVA.MC', currency: 'EUR', kind: 'stock' },
