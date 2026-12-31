@@ -1,0 +1,253 @@
+{
+  "updatedAt": "2026-12-31T09:28:10.844447Z",
+  "session": "apertura_eu",
+  "count": 41,
+  "quotes": {
+    "EURUSD=X": {
+      "price": 1.06,
+      "ytdPrice": 1.175,
+      "currency": "USD",
+      "exchange": "CCY"
+    },
+    "SXR8.DE": {
+      "price": 755.94,
+      "ytdPrice": 624.74,
+      "currency": "EUR",
+      "exchange": "GER"
+    },
+    "VWCE.DE": {
+      "price": 173.14,
+      "ytdPrice": 145.14,
+      "currency": "EUR",
+      "exchange": "GER"
+    },
+    "IWDA.AS": {
+      "price": 131.89,
+      "ytdPrice": 111.335,
+      "currency": "EUR",
+      "exchange": "AMS"
+    },
+    "VUAA.DE": {
+      "price": 135.53,
+      "ytdPrice": 111.98,
+      "currency": "EUR",
+      "exchange": "GER"
+    },
+    "EUNL.DE": {
+      "price": 133.385,
+      "ytdPrice": 111.32,
+      "currency": "EUR",
+      "exchange": "GER"
+    },
+    "CSPX.AS": {
+      "price": 745.5,
+      "ytdPrice": 624.526,
+      "currency": "EUR",
+      "exchange": "AMS"
+    },
+    "GOOGL": {
+      "price": 282.05,
+      "ytdPrice": 315.15,
+      "currency": "USD",
+      "exchange": "NMS"
+    },
+    "GOOG": {
+      "price": 278.39,
+      "ytdPrice": 315.32,
+      "currency": "USD",
+      "exchange": "NMS"
+    },
+    "DIS": {
+      "price": 134.86,
+      "ytdPrice": 111.85,
+      "currency": "USD",
+      "exchange": "NYQ"
+    },
+    "CELH": {
+      "price": 32.68,
+      "ytdPrice": 47.75,
+      "currency": "USD",
+      "exchange": "NCM"
+    },
+    "NVO": {
+      "price": 39.83,
+      "ytdPrice": 52.39,
+      "currency": "USD",
+      "exchange": "NYQ"
+    },
+    "NOV.DE": {
+      "price": 37.995,
+      "ytdPrice": 44.345,
+      "currency": "EUR",
+      "exchange": "GER"
+    },
+    "NOVO-B.CO": {
+      "price": 283.2,
+      "ytdPrice": 330.25,
+      "currency": "DKK",
+      "exchange": "CPH"
+    },
+    "AAPL": {
+      "price": 339.98,
+      "ytdPrice": 271.01,
+      "currency": "USD",
+      "exchange": "NMS"
+    },
+    "MSFT": {
+      "price": 462.17,
+      "ytdPrice": 472.94,
+      "currency": "USD",
+      "exchange": "NMS"
+    },
+    "AMZN": {
+      "price": 271.84,
+      "ytdPrice": 226.5,
+      "currency": "USD",
+      "exchange": "NMS"
+    },
+    "NVDA": {
+      "price": 136.67,
+      "ytdPrice": 188.85,
+      "currency": "USD",
+      "exchange": "NMS"
+    },
+    "META": {
+      "price": 705.19,
+      "ytdPrice": 650.41,
+      "currency": "USD",
+      "exchange": "NMS"
+    },
+    "TSLA": {
+      "price": 387.54,
+      "ytdPrice": 438.07,
+      "currency": "USD",
+      "exchange": "NMS"
+    },
+    "NFLX": {
+      "price": 62.28,
+      "ytdPrice": 90.99,
+      "currency": "USD",
+      "exchange": "NMS"
+    },
+    "AMD": {
+      "price": 473.05,
+      "ytdPrice": 223.47,
+      "currency": "USD",
+      "exchange": "NMS"
+    },
+    "PLTR": {
+      "price": 212.92,
+      "ytdPrice": 167.86,
+      "currency": "USD",
+      "exchange": "NMS"
+    },
+    "KO": {
+      "price": 94.11,
+      "ytdPrice": 69.12,
+      "currency": "USD",
+      "exchange": "NYQ"
+    },
+    "MCD": {
+      "price": 288.72,
+      "ytdPrice": 303.26,
+      "currency": "USD",
+      "exchange": "NYQ"
+    },
+    "V": {
+      "price": 443.11,
+      "ytdPrice": 346.48,
+      "currency": "USD",
+      "exchange": "NYQ"
+    },
+    "MA": {
+      "price": 676.52,
+      "ytdPrice": 563.13,
+      "currency": "USD",
+      "exchange": "NYQ"
+    },
+    "NKE": {
+      "price": 32.47,
+      "ytdPrice": 63.28,
+      "currency": "USD",
+      "exchange": "NYQ"
+    },
+    "SPOT": {
+      "price": 622.88,
+      "ytdPrice": 575.0,
+      "currency": "USD",
+      "exchange": "NYQ"
+    },
+    "UBER": {
+      "price": 58.27,
+      "ytdPrice": 82.86,
+      "currency": "USD",
+      "exchange": "NYQ"
+    },
+    "ABNB": {
+      "price": 181.71,
+      "ytdPrice": 133.01,
+      "currency": "USD",
+      "exchange": "NMS"
+    },
+    "PYPL": {
+      "price": 55.84,
+      "ytdPrice": 58.14,
+      "currency": "USD",
+      "exchange": "NMS"
+    },
+    "ADBE": {
+      "price": 201.79,
+      "ytdPrice": 333.3,
+      "currency": "USD",
+      "exchange": "NMS"
+    },
+    "AVGO": {
+      "price": 393.69,
+      "ytdPrice": 347.62,
+      "currency": "USD",
+      "exchange": "NMS"
+    },
+    "BRK-B": {
+      "price": 591.36,
+      "ytdPrice": 496.85,
+      "currency": "USD",
+      "exchange": "NYQ"
+    },
+    "SONY": {
+      "price": 26.39,
+      "ytdPrice": 25.88,
+      "currency": "USD",
+      "exchange": "NYQ"
+    },
+    "ITX.MC": {
+      "price": 59.16,
+      "ytdPrice": 56.34,
+      "currency": "EUR",
+      "exchange": "MCE"
+    },
+    "SAN.MC": {
+      "price": 10.732,
+      "ytdPrice": 10.252,
+      "currency": "EUR",
+      "exchange": "MCE"
+    },
+    "BBVA.MC": {
+      "price": 21.77,
+      "ytdPrice": 20.38,
+      "currency": "EUR",
+      "exchange": "MCE"
+    },
+    "IBE.MC": {
+      "price": 23.73,
+      "ytdPrice": 18.63,
+      "currency": "EUR",
+      "exchange": "MCE"
+    },
+    "TEF.MC": {
+      "price": 3.73,
+      "ytdPrice": 3.481,
+      "currency": "EUR",
+      "exchange": "MCE"
+    }
+  }
+}
