@@ -258,6 +258,9 @@ let ui = {
   openCats: new Set(['casa', 'ahorro']),
   openAssets: new Set(),
   investRange: 'total', // 'total' | 'ytd'
+  pfChartRange: 'ytd', // '3m' | '6m' | 'ytd' | 'all'
+  pfChartMode: 'total', // 'total' (con aportaciones) | 'organic' (sin aportaciones)
+  selectedDonutId: '',
   investQuery: '',
   refreshingQuotes: false,
   filters: {
@@ -350,6 +353,7 @@ function loadState() {
               eurPerUsd: Number(parsed.portfolio.eurPerUsd) || 0.92,
               lastRefresh: parsed.portfolio.lastRefresh || '',
               lastSession: parsed.portfolio.lastSession || '',
+              yearStartBase: Number(parsed.portfolio.yearStartBase) || 0,
               history: Array.isArray(parsed.portfolio.history) ? parsed.portfolio.history : []
             }
           : { assets: [], eurPerUsd: 0.92, lastRefresh: '', lastSession: '', history: [] },
@@ -1826,30 +1830,77 @@ function recordPortfolioSnapshot() {
   }
 }
 
-const CHART_COLORS = ['#0A84FF', '#34D399', '#818CF8', '#F97316', '#EC4899', '#0891B2', '#EAB308', '#9333EA'];
+const CHART_COLORS = ['#0A84FF', '#34D399', '#818CF8', '#F97316', '#EC4899', '#0891B2', '#EAB308', '#9333EA', '#14B8A6', '#F43F5E', '#6366F1', '#84CC16', '#FB923C', '#06B6D4'];
 
 function renderPortfolioLineChart(totalValue, totalInvested) {
-  const rawHist = Array.isArray(state.portfolio.history) ? state.portfolio.history.slice() : [];
-  // Aseguramos incluir el punto actual
+  const allHist = Array.isArray(state.portfolio.history) ? state.portfolio.history.slice() : [];
   const today = todayStr();
-  if (!rawHist.length || rawHist[rawHist.length - 1].date !== today) {
-    rawHist.push({ date: today, value: totalValue, invested: totalInvested });
+  if (!allHist.length || allHist[allHist.length - 1].date !== today) {
+    allHist.push({ date: today, value: totalValue, invested: totalInvested });
   } else {
-    rawHist[rawHist.length - 1] = { date: today, value: totalValue, invested: totalInvested };
+    allHist[allHist.length - 1] = { date: today, value: totalValue, invested: totalInvested };
   }
 
-  // Si solo hay 1 día de historial, dibujamos también el punto base "Invertido" para que ya se vea la línea de tendencia
-  const pts = rawHist.length === 1
-    ? [{ date: 'Inicio', value: totalInvested, invested: totalInvested }, rawHist[0]]
-    : rawHist;
+  // Filtrar según rango seleccionado (3M, 6M, Año, Todo)
+  const nowD = new Date();
+  let cutoff = '';
+  if (ui.pfChartRange === '3m') {
+    const d = new Date(nowD.getFullYear(), nowD.getMonth() - 3, nowD.getDate());
+    cutoff = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  } else if (ui.pfChartRange === '6m') {
+    const d = new Date(nowD.getFullYear(), nowD.getMonth() - 6, nowD.getDate());
+    cutoff = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  } else if (ui.pfChartRange === 'ytd') {
+    cutoff = `${nowD.getFullYear()}-01-01`;
+  }
 
-  const isUp = pts[pts.length - 1].value >= pts[0].invested;
+  let filtered = cutoff ? allHist.filter(h => h.date >= cutoff) : allHist;
+  if (!filtered.length) filtered = [allHist[allHist.length - 1]];
+
+  const isOrganic = ui.pfChartMode === 'organic';
+  const yBase = Number(state.portfolio.yearStartBase) || 0;
+
+  // En modo orgánico (sin aportaciones) mostramos el crecimiento neto (valor - invertido) o relativo al inicio del periodo
+  let pts;
+  if (isOrganic) {
+    const baseNet = filtered[0].value - filtered[0].invested;
+    if (filtered.length === 1) {
+      const curNet = filtered[0].value - filtered[0].invested;
+      pts = [
+        { date: 'Inicio', v: 0, base: 0 },
+        { date: filtered[0].date, v: curNet, base: 0 }
+      ];
+    } else {
+      pts = filtered.map(h => ({
+        date: h.date,
+        v: (h.value - h.invested) - baseNet,
+        base: 0
+      }));
+    }
+  } else {
+    if (filtered.length === 1) {
+      const startV = (ui.pfChartRange === 'ytd' && yBase > 0) ? yBase : totalInvested;
+      pts = [
+        { date: 'Inicio', v: startV, base: startV },
+        { date: filtered[0].date, v: filtered[0].value, base: filtered[0].invested }
+      ];
+    } else {
+      pts = filtered.map(h => ({ date: h.date, v: h.value, base: h.invested }));
+    }
+  }
+
+  const lastPt = pts[pts.length - 1];
+  const firstPt = pts[0];
+  const diff = isOrganic ? lastPt.v : (lastPt.v - firstPt.v);
+  const diffPct = (!isOrganic && firstPt.v > 0) ? (diff / firstPt.v) * 100 : (isOrganic && totalInvested > 0 ? (diff / totalInvested) * 100 : 0);
+  const isUp = diff >= 0;
+  const sign = diff > 0.01 ? '+' : diff < -0.01 ? '−' : '';
   const strokeCol = isUp ? '#10B981' : '#F43F5E';
   const fillTop = isUp ? 'rgba(16, 185, 129, 0.28)' : 'rgba(244, 63, 94, 0.26)';
   const fillBot = isUp ? 'rgba(16, 185, 129, 0.0)' : 'rgba(244, 63, 94, 0.0)';
 
   const W = 320, H = 132, padX = 8, padY = 12;
-  const allVals = pts.flatMap(p => [p.value, p.invested]);
+  const allVals = pts.flatMap(p => [p.v, p.base]);
   let minV = Math.min(...allVals);
   let maxV = Math.max(...allVals);
   if (maxV - minV < 1) { minV -= 5; maxV += 5; }
@@ -1858,18 +1909,29 @@ function renderPortfolioLineChart(totalValue, totalInvested) {
   const xOf = (i) => padX + (i / Math.max(1, pts.length - 1)) * (W - padX * 2);
   const yOf = (v) => padY + (1 - (v - minV) / range) * (H - padY * 2);
 
-  const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)},${yOf(p.value).toFixed(1)}`).join(' ');
+  const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)},${yOf(p.v).toFixed(1)}`).join(' ');
   const areaPath = `${linePath} L${xOf(pts.length - 1).toFixed(1)},${H - padY} L${xOf(0).toFixed(1)},${H - padY} Z`;
-  const invPath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)},${yOf(p.invested).toFixed(1)}`).join(' ');
+  const basePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)},${yOf(p.base).toFixed(1)}`).join(' ');
   const lastX = xOf(pts.length - 1).toFixed(1);
-  const lastY = yOf(pts[pts.length - 1].value).toFixed(1);
+  const lastY = yOf(lastPt.v).toFixed(1);
 
   return `
     <div class="glass-card">
       <div class="section-head" style="padding:0 0 2px">
-        <span class="section-title">Evolución de tu cartera</span>
-        <span class="pill-tag" style="background:var(--fill); color:var(--text-secondary)">${rawHist.length === 1 ? 'Día 1' : `${rawHist.length} días`}</span>
+        <span class="section-title">${isOrganic ? 'Crecimiento orgánico (sin aport.)' : 'Evolución de tu cartera'}</span>
+        <span class="pnl-pill ${isUp ? 'pos' : 'neg'}" style="font-size:11px; padding:2px 8px">${sign}${formatMoney(Math.abs(diff))} (${sign}${Math.abs(diffPct).toFixed(1)}%)</span>
       </div>
+
+      <div class="mini-chip-row">
+        <button type="button" class="mini-chip ${!isOrganic ? 'active' : ''}" data-pf-mode="total">Con aport.</button>
+        <button type="button" class="mini-chip ${isOrganic ? 'active' : ''}" data-pf-mode="organic">Orgánico</button>
+        <span style="flex:1"></span>
+        <button type="button" class="mini-chip ${ui.pfChartRange === '3m' ? 'active' : ''}" data-pf-range="3m">3M</button>
+        <button type="button" class="mini-chip ${ui.pfChartRange === '6m' ? 'active' : ''}" data-pf-range="6m">6M</button>
+        <button type="button" class="mini-chip ${ui.pfChartRange === 'ytd' ? 'active' : ''}" data-pf-range="ytd">Año</button>
+        <button type="button" class="mini-chip ${ui.pfChartRange === 'all' ? 'active' : ''}" data-pf-range="all">Todo</button>
+      </div>
+
       <div class="line-chart-wrap">
         <svg viewBox="0 0 ${W} ${H}" class="line-chart-svg" preserveAspectRatio="none" aria-label="Evolución de cartera">
           <defs>
@@ -1878,18 +1940,22 @@ function renderPortfolioLineChart(totalValue, totalInvested) {
               <stop offset="100%" stop-color="${fillBot}"/>
             </linearGradient>
           </defs>
-          <path d="${invPath}" fill="none" stroke="rgba(142,142,147,0.5)" stroke-width="1.5" stroke-dasharray="4 4"/>
+          <path d="${basePath}" fill="none" stroke="rgba(142,142,147,0.5)" stroke-width="1.5" stroke-dasharray="4 4"/>
           <path d="${areaPath}" fill="url(#pf-area-grad)"/>
           <path d="${linePath}" fill="none" stroke="${strokeCol}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
           <circle cx="${lastX}" cy="${lastY}" r="5" fill="${strokeCol}" stroke="#FFFFFF" stroke-width="2"/>
         </svg>
         <div class="chart-meta-row">
-          <span>${rawHist.length === 1 ? 'Base invertida' : pts[0].date.slice(5)}</span>
+          <span>${filtered.length === 1 ? 'Base' : filtered[0].date.slice(5)}</span>
           <span>Mín ${formatMoney(minV)} · Máx ${formatMoney(maxV)}</span>
           <span>Hoy</span>
         </div>
       </div>
-      ${rawHist.length === 1 ? `<p style="font-size:11px; color:var(--text-tertiary); text-align:center; margin-top:6px">A partir de hoy se guarda un punto cada día que actualices con el cierre.</p>` : ''}
+
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px; padding-top:8px; border-top:0.5px solid var(--separator); font-size:11.5px; color:var(--text-secondary)">
+        <span>Base inicio año: <strong>${yBase > 0 ? formatMoney(yBase) : 'Automática'}</strong></span>
+        <button type="button" class="section-link" id="btn-set-year-base" style="font-size:12px">Fijar base €</button>
+      </div>
     </div>
   `;
 }
@@ -1940,22 +2006,30 @@ function renderPortfolioDonutChart(assets, statsMap, totalValue) {
     .filter(x => x.val > 0)
     .sort((x, y) => y.val - x.val);
 
-  const size = 112, stroke = 16, r = (size - stroke) / 2, c = 2 * Math.PI * r;
+  const selId = ui.selectedDonutId;
+  const selItem = selId ? items.find(x => x.a.id === selId) : null;
+
+  const size = 124, stroke = 18, r = (size - stroke) / 2, c = 2 * Math.PI * r;
   let offset = 0;
   const circles = items.map((it, idx) => {
     const pct = it.val / totalValue;
     const len = pct * c;
     const col = CHART_COLORS[idx % CHART_COLORS.length];
-    const svg = `<circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${col}" stroke-width="${stroke}" stroke-dasharray="${len.toFixed(2)} ${(c - len).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}"/>`;
+    const dimCls = selItem && selItem.a.id !== it.a.id ? 'dim' : '';
+    const svg = `<circle class="donut-slice ${dimCls}" data-donut-pick="${it.a.id}" cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${col}" stroke-width="${stroke}" stroke-dasharray="${len.toFixed(2)} ${(c - len).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}"/>`;
     offset += len;
     return svg;
   }).join('');
+
+  const centerHtml = selItem
+    ? `<span style="font-size:10px; font-weight:700; color:var(--text-secondary)">${escapeHtml((selItem.a.ticker || selItem.a.name).split('.')[0].slice(0, 5))}</span><span style="font-size:13px; font-weight:800">${Math.round((selItem.val / totalValue) * 100)}%</span>`
+    : `<span style="font-size:10px; font-weight:600; color:var(--text-tertiary)">Total</span><span style="font-size:13px; font-weight:800">${items.length}</span>`;
 
   return `
     <div class="glass-card">
       <div class="section-head" style="padding:0">
         <span class="section-title">Peso en cartera</span>
-        <span class="pill-tag" style="background:var(--fill); color:var(--text-secondary)">${items.length} activos</span>
+        <span class="pill-tag" style="background:var(--fill); color:var(--text-secondary)">${items.length} activos · desliza</span>
       </div>
       <div class="donut-flex">
         <div class="ring-wrap" style="width:${size}px; height:${size}px">
@@ -1963,23 +2037,24 @@ function renderPortfolioDonutChart(assets, statsMap, totalValue) {
             <circle class="ring-track" cx="${size / 2}" cy="${size / 2}" r="${r}" stroke-width="${stroke}"/>
             ${circles}
           </svg>
-          <div class="ring-center">
-            <span style="font-size:10px; font-weight:600; color:var(--text-tertiary)">Total</span>
-            <span style="font-size:12px; font-weight:800">${items.length}</span>
-          </div>
+          <div class="ring-center">${centerHtml}</div>
         </div>
         <div class="donut-legend">
-          ${items.slice(0, 6).map((it, idx) => `
-            <div class="donut-leg-row">
-              <span class="donut-leg-left">
-                <i class="dot" style="background:${CHART_COLORS[idx % CHART_COLORS.length]}"></i>
-                <span class="donut-leg-name">${escapeHtml(it.a.name)}</span>
-              </span>
-              <span class="donut-leg-pct">${Math.round((it.val / totalValue) * 100)}%</span>
-            </div>
-          `).join('')}
+          ${items.map((it, idx) => {
+            const isSel = selItem && selItem.a.id === it.a.id;
+            return `
+              <button type="button" class="donut-leg-row ${isSel ? 'active' : ''}" data-donut-pick="${it.a.id}">
+                <span class="donut-leg-left">
+                  <i class="dot" style="background:${CHART_COLORS[idx % CHART_COLORS.length]}"></i>
+                  <span class="donut-leg-name">${escapeHtml(it.a.name)}</span>
+                </span>
+                <span class="donut-leg-pct">${((it.val / totalValue) * 100).toFixed(1)}%</span>
+              </button>
+            `;
+          }).join('')}
         </div>
       </div>
+      ${selItem ? `<div style="text-align:center; font-size:12px; font-weight:650; color:var(--accent); margin-top:8px">${escapeHtml(selItem.a.name)}: ${formatMoney(selItem.val)} · <button type="button" class="section-link" data-open-detail="${selItem.a.id}">Ver ficha</button></div>` : ''}
     </div>
   `;
 }
@@ -2668,6 +2743,42 @@ function renderInvestments(el, switcherHtml) {
     btn.addEventListener('click', (e) => { e.stopPropagation(); openAssetSheet(btn.dataset.editAsset); });
   });
 
+  el.querySelectorAll('[data-pf-mode]').forEach(btn => {
+    btn.addEventListener('click', () => { ui.pfChartMode = btn.dataset.pfMode; renderGoals(); });
+  });
+  el.querySelectorAll('[data-pf-range]').forEach(btn => {
+    btn.addEventListener('click', () => { ui.pfChartRange = btn.dataset.pfRange; renderGoals(); });
+  });
+  el.querySelectorAll('[data-donut-pick]').forEach(elPick => {
+    elPick.addEventListener('click', () => {
+      const id = elPick.dataset.donutPick;
+      ui.selectedDonutId = ui.selectedDonutId === id ? '' : id;
+      renderGoals();
+    });
+  });
+  const baseBtn = document.getElementById('btn-set-year-base');
+  if (baseBtn) {
+    baseBtn.addEventListener('click', () => {
+      openSheet('Base inicio de año', `
+        <div class="bubble-grid">
+          <div class="bubble-trigger">
+            <span class="bt-caption">Valor 1 Ene (€)</span>
+            <input type="number" step="0.01" inputmode="decimal" id="yb-val" class="bt-input" style="font-weight:700; color:var(--accent)" placeholder="Ej. 11500" value="${state.portfolio.yearStartBase || ''}">
+          </div>
+        </div>
+        <p style="font-size:12px; color:var(--text-tertiary); text-align:center">Pon el valor con el que empezaste el año (ej. 11.500 €) para comparar el balance anual. Pulsa <strong>Listo</strong> arriba.</p>
+      `, null, () => {
+        const inp = document.getElementById('yb-val');
+        const v = parseFloat(String(inp ? inp.value : '').replace(',', '.')) || 0;
+        state.portfolio.yearStartBase = v;
+        saveState();
+        renderGoals();
+        showToast(v > 0 ? `Base fijada en ${formatMoney(v)}` : 'Base automática');
+        return true;
+      });
+    });
+  }
+
   maybeAutoRefreshPortfolio();
 }
 
@@ -3030,32 +3141,39 @@ function renderHistory() {
   const flt = ui.filters;
   const curYear = parseMonthKey(ui.currentMonth).year;
   const curMonthIdx = parseMonthKey(ui.currentMonth).month; // 0..11
-  const isYearMode = flt.months === 'ytd';
-  const nMonths = isYearMode ? (curMonthIdx + 1) : (Number(flt.months) || 6);
+  const isYearMode = flt.months === 'ytd' || (typeof flt.months === 'string' && flt.months.startsWith('year:'));
+  const targetYear = (typeof flt.months === 'string' && flt.months.startsWith('year:'))
+    ? Number(flt.months.split(':')[1])
+    : curYear;
+  const nMonths = isYearMode ? 12 : (Number(flt.months) || 6);
   const months = [];
   if (isYearMode) {
-    // Mostramos los 12 meses del año seleccionado (Ene → Dic) con scroll horizontal para que nunca se corte ninguno
-    for (let m = 0; m < 12; m++) months.push(`${curYear}-${pad2(m + 1)}`);
+    // Mostramos los 12 meses del año seleccionado (Ene → Dic) con scroll horizontal
+    for (let m = 0; m < 12; m++) months.push(`${targetYear}-${pad2(m + 1)}`);
   } else {
     for (let i = -(nMonths - 1); i <= 0; i++) months.push(shiftMonthKey(ui.currentMonth, i));
   }
   const monthSet = new Set(months);
-  const effectiveMonthCount = isYearMode ? Math.max(1, curMonthIdx + 1) : nMonths;
-  const periodLabel = isYearMode ? `Año ${curYear}` : `${nMonths} meses`;
+  const realNow = new Date();
+  const effectiveMonthCount = isYearMode
+    ? ((targetYear < realNow.getFullYear() || (targetYear === realNow.getFullYear() && realNow.getMonth() === 11)) ? 12 : Math.max(1, realNow.getMonth() + 1))
+    : nMonths;
+  const periodLabel = isYearMode ? `Año ${targetYear}` : `${nMonths} meses`;
 
   const selectedCatIds = Array.isArray(flt.categoryIds) ? flt.categoryIds : [];
-  const q = (flt.query || '').trim().toLowerCase();
-  const isFiltered = flt.type !== 'all' || selectedCatIds.length > 0 || !!q;
+  const qNorm = stripAccents((flt.query || '').trim());
+  const qTokens = qNorm ? qNorm.split(/\s+/).filter(Boolean) : [];
+  const isFiltered = flt.type !== 'all' || selectedCatIds.length > 0 || qTokens.length > 0;
   const filteredTxs = state.transactions.filter(t => {
     const mk = getTxMonth(t);
-    if (!q && !monthSet.has(mk)) return false;
+    if (!qTokens.length && !monthSet.has(mk)) return false;
     if (flt.type !== 'all' && t.type !== flt.type) return false;
     if (selectedCatIds.length > 0 && !selectedCatIds.includes(t.categoryId)) return false;
-    if (q) {
+    if (qTokens.length) {
       const cat = getCat(t.categoryId);
       const goal = t.goalId ? getGoal(t.goalId) : null;
-      const hay = `${t.subconcept || ''} ${t.note || ''} ${cat.name} ${goal ? goal.name : ''} ${t.amount}`.toLowerCase();
-      if (!hay.includes(q)) return false;
+      const hay = stripAccents(`${t.subconcept || ''} ${t.note || ''} ${cat.name} ${goal ? goal.name : ''} ${t.amount}`);
+      if (!qTokens.every(tok => hay.includes(tok))) return false;
     }
     return true;
   }).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
@@ -3107,8 +3225,8 @@ function renderHistory() {
     ${isFiltered ? `
       <div class="sum-banner">
         <div>
-          <span class="sum-banner-label">Sumatorio (${filteredTxs.length} mov. · ${q ? 'todos los meses' : periodLabel})</span>
-          <div style="font-size:11.5px; opacity:0.8">${escapeHtml(selectedCatIds.length ? selectedCatIds.map(id => getCat(id).name).join(' + ') : (q ? `"${q}"` : typeLabels[flt.type]))}</div>
+          <span class="sum-banner-label">Sumatorio (${filteredTxs.length} mov. · ${qTokens.length ? 'todos los meses' : periodLabel})</span>
+          <div style="font-size:11.5px; opacity:0.8">${escapeHtml(selectedCatIds.length ? selectedCatIds.map(id => getCat(id).name).join(' + ') : (qTokens.length ? `"${flt.query.trim()}"` : typeLabels[flt.type]))}</div>
         </div>
         <span class="sum-banner-val">${formatMoney(totalFiltered)}</span>
       </div>
@@ -3160,7 +3278,7 @@ function renderHistory() {
       ${isFiltered ? `
         <div class="kpi-strip">
           <div class="kpi-box"><span class="kpi-label">Total</span><span class="kpi-val">${formatMoney(totalFiltered)}</span></div>
-          <div class="kpi-box"><span class="kpi-label">Media / mes</span><span class="kpi-val">${formatMoney(Math.round(avgFiltered))}</span></div>
+          <div class="kpi-box"><span class="kpi-label">Media / ${effectiveMonthCount}m</span><span class="kpi-val">${formatMoney(Math.round(avgFiltered))}</span></div>
           <div class="kpi-box"><span class="kpi-label">Mes más alto</span><span class="kpi-val">${formatMoney(peakFiltered)}</span></div>
         </div>
       ` : `
@@ -3235,7 +3353,7 @@ function renderHistory() {
         <div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('settings', 18)}</div>
         <div class="cat-meta">
           <div class="cat-name">Ajustes y datos</div>
-          <div class="cat-count">Tus datos se guardan en este dispositivo · v24</div>
+          <div class="cat-count">Tus datos se guardan en este dispositivo · v25</div>
         </div>
         <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
       </button>
@@ -3349,15 +3467,17 @@ function renderHistory() {
   });
 
   document.getElementById('flt-months').addEventListener('click', () => {
+    const yrNow = new Date().getFullYear();
     openBubblePicker({
       title: 'Periodo', selected: String(flt.months),
       options: [
-        { value: 'ytd', label: `Este año (${curYear})`, sub: 'Desde la nómina de final del año anterior' },
+        { value: `year:${yrNow}`, label: `Año ${yrNow}`, sub: 'Los 12 meses completos (÷12)' },
+        { value: `year:${yrNow + 1}`, label: `Año ${yrNow + 1}`, sub: 'Incluye la nómina de dic anterior' },
         { value: '3', label: 'Últimos 3 meses' },
         { value: '6', label: 'Últimos 6 meses' },
         { value: '12', label: 'Últimos 12 meses' }
       ],
-      onSelect: (v) => { flt.months = v === 'ytd' ? 'ytd' : Number(v); renderHistory(); }
+      onSelect: (v) => { flt.months = v.startsWith('year:') ? v : Number(v); renderHistory(); }
     });
   });
 
