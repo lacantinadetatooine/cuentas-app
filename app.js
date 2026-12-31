@@ -269,6 +269,7 @@ let ui = {
   pfChartRange: 'ytd', // '3m' | '6m' | 'ytd' | 'all'
   pfChartMode: 'total', // 'total' (con aportaciones) | 'organic' (sin aportaciones)
   selectedDonutId: '',
+  selectedCatDonutId: '',
   investQuery: '',
   refreshingQuotes: false,
   filters: {
@@ -1094,6 +1095,8 @@ function renderHeader() {
     document.getElementById('header-kicker').textContent = meta.kicker;
   }
   document.getElementById('current-month-label').textContent = formatMonthShort(ui.currentMonth);
+  const capsule = document.getElementById('header-month-capsule');
+  if (capsule) capsule.hidden = ui.activeTab !== 'home';
   updatePrivacyIcon();
 }
 
@@ -1477,6 +1480,123 @@ function getCatFilterMonthRange(cf) {
   return { label: formatMonthShort(ui.currentMonth), set: new Set([ui.currentMonth]) };
 }
 
+function renderCategoryChartsTop(primaryTxs, secondaryTxs, cf, isCompare, periodLabel) {
+  const selIds = Array.isArray(cf.categoryIds) ? cf.categoryIds : [];
+  const allowedCats = state.categories.filter(c =>
+    (cf.type === 'all' || c.type === cf.type) && (!selIds.length || selIds.includes(c.id))
+  );
+
+  const stats = allowedCats.map(cat => {
+    const val = primaryTxs.filter(t => t.categoryId === cat.id).reduce((s, t) => s + (Number(t.amount) || 0), 0);
+    const prev = secondaryTxs.filter(t => t.categoryId === cat.id).reduce((s, t) => s + (Number(t.amount) || 0), 0);
+    return { cat, val, prev };
+  }).filter(x => x.val > 0 || (isCompare && x.prev > 0))
+    .sort((a, b) => b.val - a.val || b.prev - a.prev);
+
+  if (!stats.length) return '';
+
+  const totalVal = stats.reduce((s, x) => s + x.val, 0);
+  const maxBar = Math.max(1, ...stats.flatMap(x => isCompare ? [x.val, x.prev] : [x.val]));
+
+  // Donut (sobre total filtrado)
+  const donutItems = stats.filter(x => x.val > 0);
+  const selId = ui.selectedCatDonutId;
+  const selItem = selId ? donutItems.find(x => x.cat.id === selId) : null;
+  const size = 118, stroke = 17, r = (size - stroke) / 2, c = 2 * Math.PI * r;
+  let offset = 0;
+  const circles = donutItems.map((it) => {
+    const pct = totalVal > 0 ? it.val / totalVal : 0;
+    const len = pct * c;
+    const dimCls = selItem && selItem.cat.id !== it.cat.id ? 'dim' : '';
+    const svg = `<circle class="donut-slice ${dimCls}" data-cdonut-pick="${it.cat.id}" cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${it.cat.color || '#0A84FF'}" stroke-width="${stroke}" stroke-dasharray="${len.toFixed(2)} ${(c - len).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}"/>`;
+    offset += len;
+    return svg;
+  }).join('');
+
+  const centerHtml = selItem
+    ? `<span style="font-size:10px; font-weight:700; color:var(--text-secondary)">${escapeHtml(selItem.cat.name.slice(0, 8))}</span><span style="font-size:12.5px; font-weight:800">${Math.round((selItem.val / totalVal) * 100)}%</span>`
+    : `<span style="font-size:10px; font-weight:600; color:var(--text-tertiary)">Total</span><span style="font-size:11.5px; font-weight:800">${donutItems.length}</span>`;
+
+  return `
+    ${donutItems.length >= 2 ? `
+      <div class="glass-card">
+        <div class="section-head" style="padding:0">
+          <span class="section-title">Reparto (${escapeHtml(periodLabel)})</span>
+          <span class="pill-tag" style="background:var(--fill); color:var(--text-secondary)">${donutItems.length} apartados</span>
+        </div>
+        <div class="donut-flex">
+          <div class="ring-wrap" style="width:${size}px; height:${size}px">
+            <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" class="ring-svg">
+              <circle class="ring-track" cx="${size / 2}" cy="${size / 2}" r="${r}" stroke-width="${stroke}"/>
+              ${circles}
+            </svg>
+            <div class="ring-center">${centerHtml}</div>
+          </div>
+          <div class="donut-legend">
+            ${donutItems.map(it => {
+              const isSel = selItem && selItem.cat.id === it.cat.id;
+              return `
+                <button type="button" class="donut-leg-row ${isSel ? 'active' : ''}" data-cdonut-pick="${it.cat.id}">
+                  <span class="donut-leg-left">
+                    <i class="dot" style="background:${it.cat.color || '#0A84FF'}"></i>
+                    <span class="donut-leg-name">${escapeHtml(it.cat.name)}</span>
+                  </span>
+                  <span class="donut-leg-pct">${((it.val / totalVal) * 100).toFixed(1)}%</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </div>
+        ${selItem ? `<div style="text-align:center; font-size:12px; font-weight:650; color:var(--accent); margin-top:8px">${escapeHtml(selItem.cat.name)}: ${formatMoney(selItem.val)}</div>` : ''}
+      </div>
+    ` : ''}
+
+    <div class="glass-card">
+      <div class="section-head" style="padding:0 0 2px">
+        <span class="section-title">${isCompare ? `Barras · ${formatMonthShort(cf.cmpA)} vs ${formatMonthShort(cf.cmpB)}` : `Barras por apartado (${escapeHtml(periodLabel)})`}</span>
+        <span class="pill-tag" style="background:var(--fill); color:var(--text-secondary)">${stats.length}</span>
+      </div>
+      <div class="rank-list">
+        ${stats.map(s => {
+          if (isCompare) {
+            const wA = Math.max(s.val > 0 ? 4 : 0, Math.round((s.val / maxBar) * 100));
+            const wB = Math.max(s.prev > 0 ? 4 : 0, Math.round((s.prev / maxBar) * 100));
+            return `
+              <button type="button" class="rank-row" data-jump-cat="${s.cat.id}">
+                <div class="rank-head">
+                  <span>${escapeHtml(s.cat.name)}</span>
+                  <span style="font-size:11.5px; font-variant-numeric:tabular-nums">${formatMoney(s.val)} vs ${formatMoney(s.prev)}</span>
+                </div>
+                <div class="cmp-pair">
+                  <div class="cmp-bar-row">
+                    <span class="cmp-bar-lbl">${MONTHS_SHORT[parseMonthKey(cf.cmpA).month]}</span>
+                    <div class="cat-bar-track"><div class="cat-bar-fill" style="width:${wA}%; background:${s.cat.color || '#0A84FF'}"></div></div>
+                  </div>
+                  <div class="cmp-bar-row">
+                    <span class="cmp-bar-lbl">${MONTHS_SHORT[parseMonthKey(cf.cmpB).month]}</span>
+                    <div class="cat-bar-track"><div class="cat-bar-fill" style="width:${wB}%; background:var(--text-tertiary); opacity:0.55"></div></div>
+                  </div>
+                </div>
+              </button>
+            `;
+          }
+          const w = Math.max(4, Math.round((s.val / maxBar) * 100));
+          const pct = totalVal > 0 ? ((s.val / totalVal) * 100).toFixed(0) : 0;
+          return `
+            <button type="button" class="rank-row" data-jump-cat="${s.cat.id}">
+              <div class="rank-head">
+                <span>${escapeHtml(s.cat.name)}</span>
+                <span style="font-variant-numeric:tabular-nums"><strong>${formatMoney(s.val)}</strong> <span style="color:var(--text-tertiary); font-weight:600">· ${pct}%</span></span>
+              </div>
+              <div class="cat-bar-track"><div class="cat-bar-fill" style="width:${w}%; background:${s.cat.color || '#0A84FF'}"></div></div>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+}
+
 function renderCategories() {
   const el = document.getElementById('view-categories');
   const cf = ui.catFilters;
@@ -1551,6 +1671,8 @@ function renderCategories() {
         <span class="sum-banner-val">${formatMoney(sumPrimary)}</span>
       </div>
     ` : ''}
+
+    ${renderCategoryChartsTop(primaryTxs, secondaryTxs, cf, isCompare, periodBtnLabel)}
 
     ${visibleGroups.map(g => {
       let cats = getCatsByType(g.type);
@@ -1734,6 +1856,26 @@ function renderCategories() {
   if (rst) rst.addEventListener('click', () => {
     cf.mode = 'month'; cf.type = 'all'; cf.categoryIds = []; cf.query = '';
     renderCategories();
+  });
+
+  el.querySelectorAll('[data-cdonut-pick]').forEach(node => {
+    node.addEventListener('click', () => {
+      const id = node.dataset.cdonutPick;
+      ui.selectedCatDonutId = ui.selectedCatDonutId === id ? '' : id;
+      renderCategories();
+    });
+  });
+
+  el.querySelectorAll('[data-jump-cat]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.jumpCat;
+      ui.openCats.add(id);
+      renderCategories();
+      requestAnimationFrame(() => {
+        const card = el.querySelector(`.cat-card[data-cat-id="${id}"]`);
+        if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+    });
   });
 
   el.querySelectorAll('.cat-head').forEach(btn => {
@@ -3926,7 +4068,7 @@ function renderHistory() {
         <div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('settings', 18)}</div>
         <div class="cat-meta">
           <div class="cat-name">Ajustes y datos</div>
-          <div class="cat-count">Tus datos se guardan en este dispositivo · v28</div>
+          <div class="cat-count">Tus datos se guardan en este dispositivo · v29</div>
         </div>
         <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
       </button>
