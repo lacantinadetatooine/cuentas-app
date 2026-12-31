@@ -2476,7 +2476,8 @@ function renderHistory() {
       </div>
       ${state.transactions.length === 0 ? `
         <div class="empty-state" style="padding:20px 10px">
-          <p>Aún no tienes datos registrados. Cuando añadas tu primer movimiento verás aquí tu evolución real mes a mes.</p>
+          <p>Aún no tienes datos registrados. Añade un movimiento o <strong>sube tu extracto del banco (PDF o CSV)</strong> para categorizar todo 2026 en segundos.</p>
+          <button type="button" class="bubble-inline-btn" id="btn-empty-import-bank" style="margin:12px auto 0">${iconSvg('plus', 14, 2.6)} Subir extracto (PDF / CSV)</button>
         </div>
       ` : `
       <div class="chart-bars">
@@ -2571,7 +2572,7 @@ function renderHistory() {
         <div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('settings', 18)}</div>
         <div class="cat-meta">
           <div class="cat-name">Ajustes y datos</div>
-          <div class="cat-count">Tus datos se guardan en este dispositivo · v14</div>
+          <div class="cat-count">Tus datos se guardan en este dispositivo · v15</div>
         </div>
         <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
       </button>
@@ -2592,6 +2593,10 @@ function renderHistory() {
                 <button class="mini-pill-btn" id="btn-export-json">Exportar</button>
                 <button class="mini-pill-btn" id="btn-import-json">Importar</button>
               </div>
+            </div>
+            <div class="setting-row">
+              <div><div class="setting-title">Subir extracto bancario</div><div class="setting-desc">PDF o CSV del año — autocategoriza</div></div>
+              <button class="mini-pill-btn" id="btn-import-bank">Subir</button>
             </div>
             <div class="setting-row">
               <div><div class="setting-title">Excel / CSV</div><div class="setting-desc">Descarga tus movimientos</div></div>
@@ -2736,6 +2741,9 @@ function renderHistory() {
   document.getElementById('btn-export-json').addEventListener('click', exportJson);
   document.getElementById('btn-export-csv').addEventListener('click', exportCsv);
   document.getElementById('btn-import-json').addEventListener('click', () => document.getElementById('import-file-input').click());
+  document.getElementById('btn-import-bank').addEventListener('click', () => document.getElementById('import-bank-input').click());
+  const emptyImpBank = document.getElementById('btn-empty-import-bank');
+  if (emptyImpBank) emptyImpBank.addEventListener('click', () => document.getElementById('import-bank-input').click());
   document.getElementById('btn-clear-all').addEventListener('click', () => {
     if (confirm('¿Quieres borrar todos los movimientos para empezar de cero?')) {
       state.transactions = []; state.isDemoData = false; saveState(); renderActiveView(); showToast('Todo limpio');
@@ -3024,6 +3032,315 @@ function handleImportFile(e) {
 }
 
 // ==========================================================
+// IMPORTADOR INTELIGENTE DE EXTRACTOS (PDF / CSV / TXT)
+// ==========================================================
+const AUTO_CAT_RULES = [
+  { catId: 'nomina', type: 'income', onlyPos: true, words: ['nomina', 'nómina', 'haberes', 'salario', 'sueldo'] },
+  { catId: 'nomina_extra', type: 'income', onlyPos: true, words: ['paga extra', 'bonus', 'incentivo', 'comision', 'comisión'] },
+  { catId: 'transporte', type: 'expense', words: ['repsol', 'cepsa', 'bp ', 'galp', 'shell', 'plenoil', 'petroprix', 'ballenoil', 'alcampo gas', 'gasolin', 'estacion de servicio', 'estación de servicio', 'e.s.', 'combustible', 'carburante', 'parking', 'peaje', 'autopista', 'renfe', 'metro', 'uber', 'cabify', 'taxi', 'bolt', 'emt', 'tmb', 'crtm', 'itv', 'taller'] },
+  { catId: 'suscripciones', type: 'expense', words: ['skyshowtime', 'netflix', 'spotify', 'disney', 'hbo', 'max.com', 'prime video', 'amazon prime', 'apple.com/bill', 'icloud', 'google *', 'youtube', 'crunchyroll', 'dazn', 'movistar', 'vodafone', 'orange', 'digi', 'o2 ', 'pepephone', 'masmovil', 'lowi', 'simyo', 'patreon', 'openai', 'chatgpt', 'dropbox'] },
+  { catId: 'ocio', type: 'expense', words: ['planeta comic', 'planeta cómic', 'planeta deagostini', 'comic', 'cómic', 'norma editorial', 'panini', 'ecc ', 'fnac', 'casa del libro', 'libreria', 'librería', 'cine', 'yelmo', 'cinesa', 'kinepolis', 'ticketmaster', 'entradas', 'steam', 'playstation', 'nintendo', 'xbox', 'twitch', 'hotel', 'booking', 'airbnb', 'vueling', 'ryanair', 'iberia'] },
+  { catId: 'deporte', type: 'expense', words: ['decathlon', 'sprinter', 'adidas', 'gym', 'gimnasio', 'fitness', 'mcfit', 'basic-fit', 'basicfit', 'synergym', 'altafit', 'vivagym', 'myprotein', 'prozis', 'deporvillage', 'running', 'padel', 'pádel', 'playtomic', 'crossfit'] },
+  { catId: 'ropa', type: 'expense', words: ['zara', 'pull&bear', 'pull and bear', 'bershka', 'stradivarius', 'massimo dutti', 'h&m', 'uniqlo', 'mango', 'primark', 'lefties', 'springfield', 'cortefiel', 'zalando', 'shein', 'asos', 'nike', 'foot locker', 'jd sports', 'jack & jones', 'scalpers'] },
+  { catId: 'mascota', type: 'expense', words: ['tiendanimal', 'kiwoko', 'zooplus', 'veterinari', 'clinica vet', 'clínica vet', 'pienso', 'mascota', 'guaw'] },
+  { catId: 'comida', type: 'expense', words: ['mercadona', 'carrefour', 'lidl', 'aldi', 'dia ', 'eroski', 'alcampo', 'consum', 'hipercor', 'bonpreu', 'ahorramas', 'el corte ingles super', 'glovo', 'ubereats', 'uber eats', 'just eat', 'justeat', 'mcdonalds', 'burger', 'kfc', 'vips', 'foster', 'goiko', 'restaurante', 'cafeter', 'starbucks', 'panader', 'pasteler', 'telepizza', 'dominos', 'bar '] },
+  { catId: 'inversion', type: 'savings', words: ['myinvestor', 'trade republic', 'degiro', 'interactive brokers', 'indexa', 'finizens', 'etf', 'fondo de inversion', 'acciones'] },
+  { catId: 'ahorro', type: 'savings', words: ['traspaso ahorro', 'hucha', 'ahorro mensual', 'cuenta ahorro'] },
+  { catId: 'casa', type: 'expense', words: ['alquiler', 'comunidad', 'dinero casa', 'aporte casa', 'iberdrola', 'endesa', 'naturgy', 'agua', 'canal de isabel'] }
+];
+
+function stripAccents(s) {
+  return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+function autoCategorizeText(concept, amount) {
+  const norm = stripAccents(concept);
+  const isPos = Number(amount) > 0;
+
+  // 1) Aprender primero de movimientos anteriores del usuario
+  for (const t of state.transactions) {
+    const prev = stripAccents(t.subconcept || '');
+    if (prev && prev.length >= 4 && norm.includes(prev)) {
+      if ((isPos && t.type === 'income') || (!isPos && t.type !== 'income')) {
+        return { categoryId: t.categoryId, type: t.type };
+      }
+    }
+  }
+
+  // 2) Reglas inteligentes España (Repsol, Planeta Cómic, SkyShowtime, etc.)
+  for (const r of AUTO_CAT_RULES) {
+    if (r.onlyPos && !isPos) continue;
+    if (r.catId === 'inversion' || r.catId === 'ahorro') {
+      if (r.words.some(w => norm.includes(stripAccents(w)))) {
+        return { categoryId: r.catId, type: 'savings' };
+      }
+      continue;
+    }
+    if (r.words.some(w => norm.includes(stripAccents(w)))) {
+      if (isPos && r.type === 'expense') continue;
+      return { categoryId: r.catId, type: isPos ? 'income' : r.type };
+    }
+  }
+
+  return isPos
+    ? { categoryId: 'extra', type: 'income' }
+    : { categoryId: 'otros', type: 'expense' };
+}
+
+function parseEsNumber(str) {
+  if (!str) return NaN;
+  let s = String(str).replace(/[€$\s\u00a0]/g, '').replace(/[^0-9.,\-+]/g, '');
+  if (!s) return NaN;
+  const lastComma = s.lastIndexOf(',');
+  const lastDot = s.lastIndexOf('.');
+  if (lastComma > lastDot) {
+    s = s.replace(/\./g, '').replace(',', '.');
+  } else if (lastDot > lastComma && lastComma !== -1) {
+    s = s.replace(/,/g, '');
+  } else if (lastDot !== -1 && /\.\d{3}(\b|$)/.test(s)) {
+    s = s.replace(/\./g, '');
+  }
+  const n = parseFloat(s);
+  return isNaN(n) ? NaN : n;
+}
+
+function normalizeDateToken(tok) {
+  const s = String(tok || '').trim();
+  let m = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
+  if (m) return `${m[1]}-${pad2(m[2])}-${pad2(m[3])}`;
+  m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
+  if (m) {
+    const yr = m[3].length === 2 ? `20${m[3]}` : m[3];
+    return `${yr}-${pad2(m[2])}-${pad2(m[1])}`;
+  }
+  return '';
+}
+
+function parseBankLines(rawText) {
+  const lines = String(rawText || '').split(/\r?\n/).map(l => l.trim()).filter(l => l.length >= 6);
+  const items = [];
+  const dateRx = /(\b\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}\b|\b\d{4}[\/\-]\d{1,2}[\/\-]\d{1,2}\b)/;
+  const amtRx = /([+\-]?\d{1,3}(?:[.\s]\d{3})*(?:,\d{2})|[+\-]?\d+(?:[.,]\d{2}))\s*€?/g;
+
+  for (const line of lines) {
+    // Detectar CSV / TSV con ; o \t o ,
+    const sep = line.includes('\t') ? '\t' : (line.split(';').length >= 3 ? ';' : null);
+    let date = '', concept = '', amount = NaN;
+
+    if (sep) {
+      const cols = line.split(sep).map(c => c.replace(/^"|"$/g, '').trim());
+      for (const c of cols) {
+        if (!date) {
+          const nd = normalizeDateToken(c);
+          if (nd) { date = nd; continue; }
+        }
+      }
+      if (!date) continue;
+      // Buscar el primer importe válido que no sea la fecha ni saldo final (normalmente anteúltima o columna con signo)
+      const numCandidates = [];
+      for (const c of cols) {
+        if (normalizeDateToken(c)) continue;
+        if (/^[+\-−]?\s*[\d.\s,]+€?$/.test(c) && /[\d]/.test(c)) {
+          const clean = c.replace('−', '-');
+          const n = parseEsNumber(clean);
+          if (!isNaN(n) && Math.abs(n) > 0 && Math.abs(n) < 500000) numCandidates.push(n);
+        } else if (c.length >= 3 && c.length > concept.length) {
+          concept = c;
+        }
+      }
+      if (numCandidates.length) amount = numCandidates[0];
+    } else {
+      const dm = line.match(dateRx);
+      if (!dm) continue;
+      date = normalizeDateToken(dm[1]);
+      if (!date) continue;
+      const amts = [...line.matchAll(amtRx)].map(x => parseEsNumber(x[1])).filter(n => !isNaN(n) && Math.abs(n) > 0 && Math.abs(n) < 500000);
+      if (!amts.length) continue;
+      // En extractos PDF con "Importe  Saldo", el primero suele ser el movimiento real
+      amount = amts[0];
+      concept = line
+        .replace(dateRx, ' ')
+        .replace(dateRx, ' ')
+        .replace(amtRx, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    if (!date || isNaN(amount) || amount === 0) continue;
+    concept = (concept || 'Movimiento bancario').replace(/^[\s\-·]+|[\s\-·]+$/g, '').slice(0, 60);
+    if (!concept) concept = 'Movimiento bancario';
+    const guess = autoCategorizeText(concept, amount);
+    items.push({
+      id: uid(),
+      include: true,
+      date,
+      subconcept: concept,
+      amount: Math.abs(amount),
+      rawAmount: amount,
+      type: guess.type,
+      categoryId: guess.categoryId
+    });
+  }
+  return items;
+}
+
+function loadPdfJs() {
+  if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  return new Promise((resolve, reject) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+    sc.onload = () => {
+      if (window.pdfjsLib) {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        resolve(window.pdfjsLib);
+      } else reject(new Error('pdfjs missing'));
+    };
+    sc.onerror = () => reject(new Error('No se pudo cargar el lector PDF'));
+    document.head.appendChild(sc);
+  });
+}
+
+async function extractTextFromPdf(file) {
+  const pdfjs = await loadPdfJs();
+  const buf = await file.arrayBuffer();
+  const pdf = await pdfjs.getDocument({ data: buf }).promise;
+  const allLines = [];
+  for (let p = 1; p <= pdf.numPages; p++) {
+    const page = await pdf.getPage(p);
+    const tc = await page.getTextContent();
+    // Agrupar fragmentos por coordenada Y para reconstruir cada fila del extracto
+    const rows = new Map();
+    for (const it of tc.items) {
+      if (!it.str || !it.str.trim()) continue;
+      const y = Math.round(it.transform[5] / 4) * 4;
+      if (!rows.has(y)) rows.set(y, []);
+      rows.get(y).push({ x: it.transform[4], s: it.str.trim() });
+    }
+    const sortedYs = [...rows.keys()].sort((a, b) => b - a);
+    for (const y of sortedYs) {
+      const line = rows.get(y).sort((a, b) => a.x - b.x).map(o => o.s).join(' ');
+      allLines.push(line);
+    }
+  }
+  return allLines.join('\n');
+}
+
+async function handleBankImportFile(e) {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  showToast('Leyendo extracto…');
+  try {
+    let text = '';
+    if (file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf') {
+      text = await extractTextFromPdf(file);
+    } else {
+      text = await file.text();
+    }
+    const items = parseBankLines(text);
+    if (!items.length) {
+      showToast('No detecté filas claras · prueba exportarlo como CSV');
+      return;
+    }
+    openImportPreviewSheet(items, file.name);
+  } catch (err) {
+    showToast('Error leyendo el archivo · prueba formato CSV');
+  }
+}
+
+function openImportPreviewSheet(items, fileName) {
+  const draw = () => {
+    const activeCount = items.filter(i => i.include).length;
+    const doImport = () => {
+      const existingKeys = new Set(state.transactions.map(t => `${t.date}|${Number(t.amount)}|${stripAccents(t.subconcept)}`));
+      let added = 0, skippedDup = 0;
+      for (const it of items) {
+        if (!it.include) continue;
+        const dupKey = `${it.date}|${Number(it.amount)}|${stripAccents(it.subconcept)}`;
+        if (existingKeys.has(dupKey)) { skippedDup++; continue; }
+        existingKeys.add(dupKey);
+        state.transactions.push({
+          id: uid(),
+          type: it.type,
+          categoryId: it.categoryId,
+          subconcept: it.subconcept,
+          amount: it.amount,
+          date: it.date,
+          recurring: false,
+          note: ''
+        });
+        added++;
+      }
+      saveState();
+      renderActiveView();
+      showToast(`Importados ${added}${skippedDup ? ` (${skippedDup} repetidos omitidos)` : ''}`);
+      return true;
+    };
+
+    openSheet(`Revisar (${activeCount})`, `
+      <div class="imp-summary">
+        <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap">${escapeHtml(fileName)}</span>
+        <button type="button" class="section-link" id="imp-toggle-all">${activeCount === items.length ? 'Ninguno' : 'Todos'}</button>
+      </div>
+      <div class="imp-list">
+        ${items.slice(0, 150).map((it, idx) => {
+          const cat = getCat(it.categoryId);
+          return `
+            <div class="imp-row ${it.include ? '' : 'skipped'}">
+              <button type="button" class="imp-check ${it.include ? 'on' : ''}" data-imp-chk="${idx}">${iconSvg('check', 12, 3)}</button>
+              <div class="imp-info">
+                <div class="imp-title">${escapeHtml(it.subconcept)}</div>
+                <div class="imp-meta">
+                  <span>${it.date}</span>
+                  <button type="button" class="imp-cat-btn" data-imp-cat="${idx}" style="background:${cat.bg}; color:${cat.color}">
+                    ${escapeHtml(cat.name)}
+                  </button>
+                </div>
+              </div>
+              <div class="tx-amount ${it.type}" style="font-size:13.5px">${it.type === 'income' ? '+' : '−'}${formatMoney(it.amount)}</div>
+            </div>
+          `;
+        }).join('')}
+        ${items.length > 150 ? `<p style="text-align:center; font-size:12px; color:var(--text-tertiary)">Mostrando los primeros 150 de ${items.length} (se importarán todos los marcados).</p>` : ''}
+      </div>
+      <p style="font-size:11.5px; color:var(--text-tertiary); text-align:center">Toca la categoría de cualquier fila para cambiarla. Pulsa <strong>Listo</strong> arriba para importar.</p>
+    `, (body) => {
+      body.querySelector('#imp-toggle-all').addEventListener('click', () => {
+        const nextVal = activeCount !== items.length;
+        items.forEach(i => { i.include = nextVal; });
+        draw();
+      });
+      body.querySelectorAll('[data-imp-chk]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const it = items[Number(btn.dataset.impChk)];
+          it.include = !it.include;
+          draw();
+        });
+      });
+      body.querySelectorAll('[data-imp-cat]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const it = items[Number(btn.dataset.impCat)];
+          openBubblePicker({
+            title: it.subconcept.slice(0, 26),
+            selected: it.categoryId,
+            options: state.categories.map(c => ({
+              value: c.id, label: c.name, iconHtml: renderIconBox(c, 'sm')
+            })),
+            onSelect: (cid) => {
+              const cat = getCat(cid);
+              it.categoryId = cid;
+              it.type = cat.type;
+              draw();
+            }
+          });
+        });
+      });
+    }, doImport);
+  };
+  draw();
+}
+
+// ==========================================================
 // INIT
 // ==========================================================
 function init() {
@@ -3059,6 +3376,7 @@ function init() {
   document.getElementById('sheet-backdrop').addEventListener('click', () => closeSheet(false));
   document.getElementById('sheet-close').addEventListener('click', () => closeSheet(true));
   document.getElementById('import-file-input').addEventListener('change', handleImportFile);
+  document.getElementById('import-bank-input').addEventListener('change', handleBankImportFile);
 
   if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
   if ('serviceWorker' in navigator) {
