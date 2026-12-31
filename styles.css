@@ -113,6 +113,10 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html, body {
   min-height: 100%;
   background: var(--bg-base);
@@ -1079,11 +1083,13 @@ button:active {
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   opacity: 0;
+  pointer-events: none;
   transition: opacity 0.22s var(--ease);
 }
 
 .bubble-backdrop.open {
   opacity: 1;
+  pointer-events: auto;
 }
 
 .bubble-popover {
@@ -1095,8 +1101,8 @@ button:active {
   transform: translate(-50%, -44%) scale(0.86);
   z-index: 130;
   background: var(--glass-strong);
-  backdrop-filter: blur(36px) saturate(210%);
-  -webkit-backdrop-filter: blur(36px) saturate(210%);
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
   border: 1px solid var(--glass-border);
   box-shadow: var(--shadow-float);
   border-radius: 30px;
@@ -1105,11 +1111,13 @@ button:active {
   flex-direction: column;
   gap: 10px;
   opacity: 0;
-  transition: transform 0.3s var(--spring), opacity 0.2s var(--ease);
+  pointer-events: none;
+  transition: transform 0.26s var(--spring), opacity 0.18s var(--ease);
 }
 
 .bubble-popover.open {
   opacity: 1;
+  pointer-events: auto;
   transform: translate(-50%, -50%) scale(1);
 }
 
@@ -1425,10 +1433,14 @@ button:active {
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
   opacity: 0;
+  pointer-events: none;
   transition: opacity 0.22s ease;
 }
 
-.sheet-backdrop.open { opacity: 1; }
+.sheet-backdrop.open {
+  opacity: 1;
+  pointer-events: auto;
+}
 
 .bottom-sheet {
   position: fixed;
@@ -1438,20 +1450,22 @@ button:active {
   width: min(444px, calc(100% - 16px));
   max-height: 84vh;
   background: var(--glass-strong);
-  backdrop-filter: blur(36px) saturate(210%);
-  -webkit-backdrop-filter: blur(36px) saturate(210%);
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
   border: 1px solid var(--glass-border);
   box-shadow: var(--shadow-float);
   border-radius: 32px;
   z-index: 110;
-  transition: transform 0.32s var(--spring);
+  transition: transform 0.28s var(--spring);
   display: flex;
   flex-direction: column;
+  pointer-events: none;
   padding-bottom: calc(18px + var(--safe-bottom));
 }
 
 .bottom-sheet.open {
   transform: translate(-50%, 0);
+  pointer-events: auto;
 }
 
 .sheet-handle {
