@@ -247,6 +247,7 @@ let state = {
   customSubconcepts: {},
   skippedHabits: {}, // { 'YYYY-MM': ['habitKey', ...] }
   hiddenHabits: [], // ['habitKey', ...] eliminados de habituales
+  merchantRules: {}, // { normalizedConcept: { categoryId, type } } aprendizaje del importador
   lastSubByCat: {}, // { catId: 'subconcept' }
   uiLastTab: 'home',
   uiGoalsMode: 'goals', // 'goals' | 'invest'
@@ -380,6 +381,7 @@ function loadState() {
         transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
         customSubconcepts: parsed.customSubconcepts || {},
         hiddenHabits: Array.isArray(parsed.hiddenHabits) ? parsed.hiddenHabits : [],
+        merchantRules: parsed.merchantRules && typeof parsed.merchantRules === 'object' ? parsed.merchantRules : {},
         lastUsed: parsed.lastUsed || state.lastUsed
       };
       // Migración única v10: limpiar los datos falsos de ejemplo y añadir San Diego Comic Con Málaga
@@ -3920,6 +3922,8 @@ function renderHistory() {
 
   const habits = computeLearnedHabits(ui.currentMonth);
   const pending = habits.filter(h => !h.addedThisMonth && !h.skippedThisMonth && !getCat(h.categoryId).variableMonthly);
+  const habitsOpen = ui.openCats.has('__habits__');
+  const histTxsOpen = ui.openCats.has('__hist_txs__');
   const settingsOpen = ui.openCats.has('__settings__');
   const themeLabels = { auto: 'Automático', light: 'Claro', dark: 'Oscuro' };
 
@@ -4012,55 +4016,86 @@ function renderHistory() {
     </div>
 
     ${isFiltered ? `
-      <div class="section-head"><span class="section-title">Movimientos filtrados</span></div>
-      <div class="glass-card compact">
-        ${filteredTxs.length ? `<div class="tx-list">${filteredTxs.map(t => renderTxRow(t, false)).join('')}</div>` : `<div class="empty-state" style="padding:14px"><p>Sin movimientos con este filtro.</p></div>`}
+      <div class="cat-card ${histTxsOpen ? 'open' : ''}" id="hist-txs-card">
+        <button type="button" class="cat-head" id="hist-txs-toggle" aria-expanded="${histTxsOpen}">
+          <div class="icon-box sm" style="background:rgba(0,122,255,0.12); color:var(--accent)">${iconSvg('layers', 17)}</div>
+          <div class="cat-meta">
+            <div class="cat-name">Movimientos filtrados</div>
+            <div class="cat-count">${filteredTxs.length} movimiento${filteredTxs.length === 1 ? '' : 's'} · toca para ${histTxsOpen ? 'ocultar' : 'ver'}</div>
+          </div>
+          <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
+        </button>
+        <div class="cat-body-wrap">
+          <div class="cat-body-inner">
+            <div class="cat-body">
+              ${filteredTxs.length ? `<div class="tx-list">${filteredTxs.map(t => renderTxRow(t, false)).join('')}</div>` : `<p style="font-size:13px; color:var(--text-tertiary)">Sin movimientos con este filtro.</p>`}
+            </div>
+          </div>
+        </div>
       </div>
     ` : selectedMonthTxs.length ? `
-      <div class="section-head">
-        <span class="section-title">Movimientos de ${formatMonthLong(ui.currentMonth)}</span>
-        <span class="pill-tag" style="background:var(--fill); color:var(--text-secondary)">${selectedMonthTxs.length}</span>
-      </div>
-      <div class="glass-card compact">
-        <div class="tx-list">${selectedMonthTxs.map(t => renderTxRow(t, false)).join('')}</div>
+      <div class="cat-card ${histTxsOpen ? 'open' : ''}" id="hist-txs-card">
+        <button type="button" class="cat-head" id="hist-txs-toggle" aria-expanded="${histTxsOpen}">
+          <div class="icon-box sm" style="background:rgba(0,122,255,0.12); color:var(--accent)">${iconSvg('calendar', 17)}</div>
+          <div class="cat-meta">
+            <div class="cat-name">Movimientos de ${formatMonthLong(ui.currentMonth)}</div>
+            <div class="cat-count">${selectedMonthTxs.length} movimiento${selectedMonthTxs.length === 1 ? '' : 's'} · toca para ${histTxsOpen ? 'ocultar' : 'ver'}</div>
+          </div>
+          <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
+        </button>
+        <div class="cat-body-wrap">
+          <div class="cat-body-inner">
+            <div class="cat-body">
+              <div class="tx-list">${selectedMonthTxs.map(t => renderTxRow(t, false)).join('')}</div>
+            </div>
+          </div>
+        </div>
       </div>
     ` : ''}
 
-    <div class="section-head">
-      <span class="section-title">Habituales aprendidos</span>
-      ${pending.length ? `<button class="section-link" id="add-all-pending">Añadir fijos (${pending.length})</button>` : ''}
-    </div>
-
-    <div class="glass-card compact">
-      ${habits.length ? habits.map(h => {
-        const cat = getCat(h.categoryId);
-        const isVar = !!cat.variableMonthly;
-        return `
-          <div class="learned-row">
-            <button type="button" data-edit-habit="${escapeHtml(h.key)}" style="display:flex; align-items:center; gap:11px; flex:1; min-width:0; text-align:left">
-              ${renderIconBox(cat, 'sm')}
-              <div class="tx-info">
-                <div class="tx-title">${escapeHtml(h.subconcept)}</div>
-                <div class="tx-meta">${cat.name} · ${h.skippedThisMonth ? 'Saltado este mes (0 €)' : (isVar ? 'Variable cada mes' : `~${formatMoney(h.suggestedAmount)}/mes`)}</div>
-              </div>
-            </button>
-            ${h.addedThisMonth ? `
-              <button class="mini-pill-btn" data-edit-habit="${escapeHtml(h.key)}" style="background:var(--green-soft); color:var(--green)">Listo</button>
-            ` : h.skippedThisMonth ? `
-              <button class="skip-pill" data-unskip-key="${escapeHtml(h.key)}">Restaurar</button>
-            ` : `
-              <div style="display:flex; gap:5px; align-items:center">
-                <button class="skip-pill" data-edit-habit="${escapeHtml(h.key)}">Editar</button>
-                <button class="mini-pill-btn" data-habit-key="${escapeHtml(h.key)}">${isVar ? '€' : '+'}</button>
-              </div>
+    <div class="cat-card ${habitsOpen ? 'open' : ''}" id="habits-card">
+      <button type="button" class="cat-head" id="habits-toggle" aria-expanded="${habitsOpen}">
+        <div class="icon-box sm" style="background:var(--indigo-soft); color:var(--indigo)">${iconSvg('repeat', 17)}</div>
+        <div class="cat-meta">
+          <div class="cat-name">Habituales aprendidos</div>
+          <div class="cat-count">${habits.length} detectado${habits.length === 1 ? '' : 's'}${pending.length ? ` · ${pending.length} pendientes` : ''}</div>
+        </div>
+        <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
+      </button>
+      <div class="cat-body-wrap">
+        <div class="cat-body-inner">
+          <div class="cat-body">
+            ${pending.length ? `<button type="button" class="bubble-inline-btn" id="add-all-pending" style="margin:0 0 4px">Añadir fijos pendientes (${pending.length})</button>` : ''}
+            ${habits.length ? habits.map(h => {
+              const cat = getCat(h.categoryId);
+              const isVar = !!cat.variableMonthly;
+              return `
+                <div class="learned-row">
+                  <button type="button" data-edit-habit="${escapeHtml(h.key)}" style="display:flex; align-items:center; gap:11px; flex:1; min-width:0; text-align:left">
+                    ${renderIconBox(cat, 'sm')}
+                    <div class="tx-info">
+                      <div class="tx-title">${escapeHtml(h.subconcept)}</div>
+                      <div class="tx-meta">${cat.name} · ${h.skippedThisMonth ? 'Saltado este mes (0 €)' : (isVar ? 'Variable cada mes' : `~${formatMoney(h.suggestedAmount)}/mes`)}</div>
+                    </div>
+                  </button>
+                  ${h.addedThisMonth ? `
+                    <button class="mini-pill-btn" data-edit-habit="${escapeHtml(h.key)}" style="background:var(--green-soft); color:var(--green)">Listo</button>
+                  ` : h.skippedThisMonth ? `
+                    <button class="skip-pill" data-unskip-key="${escapeHtml(h.key)}">Restaurar</button>
+                  ` : `
+                    <div style="display:flex; gap:5px; align-items:center">
+                      <button class="skip-pill" data-edit-habit="${escapeHtml(h.key)}">Editar</button>
+                      <button class="mini-pill-btn" data-habit-key="${escapeHtml(h.key)}">${isVar ? '€' : '+'}</button>
+                    </div>
+                  `}
+                </div>
+              `;
+            }).join('') : `
+              <p style="font-size:13px; color:var(--text-tertiary)">En cuanto repitas gastos en 2 meses distintos o los marques como Habitual, aparecerán aquí.</p>
             `}
           </div>
-        `;
-      }).join('') : `
-        <div class="empty-state" style="padding:14px 8px">
-          <p>En cuanto repitas gastos en 2 meses distintos o los marques como <strong>Habitual</strong>, aparecerán aquí.</p>
         </div>
-      `}
+      </div>
     </div>
 
     <div class="cat-card ${settingsOpen ? 'open' : ''}" id="settings-card">
@@ -4068,7 +4103,7 @@ function renderHistory() {
         <div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('settings', 18)}</div>
         <div class="cat-meta">
           <div class="cat-name">Ajustes y datos</div>
-          <div class="cat-count">Tus datos se guardan en este dispositivo · v30</div>
+          <div class="cat-count">Tus datos se guardan en este dispositivo · v31</div>
         </div>
         <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
       </button>
@@ -4274,6 +4309,23 @@ function renderHistory() {
         state.transactions = state.transactions.filter(t => !s.has(t.id));
         saveState(); renderActiveView();
       });
+    });
+  }
+
+  const htToggle = document.getElementById('hist-txs-toggle');
+  if (htToggle) {
+    htToggle.addEventListener('click', () => {
+      const card = document.getElementById('hist-txs-card');
+      if (ui.openCats.has('__hist_txs__')) { ui.openCats.delete('__hist_txs__'); card.classList.remove('open'); }
+      else { ui.openCats.add('__hist_txs__'); card.classList.add('open'); }
+    });
+  }
+  const hbToggle = document.getElementById('habits-toggle');
+  if (hbToggle) {
+    hbToggle.addEventListener('click', () => {
+      const card = document.getElementById('habits-card');
+      if (ui.openCats.has('__habits__')) { ui.openCats.delete('__habits__'); card.classList.remove('open'); }
+      else { ui.openCats.add('__habits__'); card.classList.add('open'); }
     });
   }
 
@@ -4642,16 +4694,38 @@ function isInternalTransferText(concept) {
   return /(traspaso\s+(desde|a|entre|hacia|de)\s+(otra\s+)?cuenta|traspaso\s+intern|transferencia\s+intern|traspaso\s+propio|traspaso\s+(recibido|emitido)|^traspaso\b|entre\s+mis\s+cuentas)/.test(norm);
 }
 
+function learnMerchantRule(concept, categoryId, type) {
+  const key = stripAccents(concept || '').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!key || key.length < 3) return;
+  if (!state.merchantRules || typeof state.merchantRules !== 'object') state.merchantRules = {};
+  state.merchantRules[key] = { categoryId, type };
+}
+
 function autoCategorizeText(concept, amount) {
-  const norm = stripAccents(concept);
+  const norm = stripAccents(concept).replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
   const isPos = Number(amount) > 0;
+
+  // 0) Reglas aprendidas directamente de tus correcciones anteriores (la prioridad máxima)
+  if (state.merchantRules && typeof state.merchantRules === 'object') {
+    if (state.merchantRules[norm]) {
+      const r = state.merchantRules[norm];
+      return { categoryId: r.categoryId, type: r.type, learned: true };
+    }
+    for (const [k, r] of Object.entries(state.merchantRules)) {
+      if (k.length >= 4 && (norm.includes(k) || k.includes(norm))) {
+        if ((isPos && r.type === 'income') || (!isPos && r.type !== 'income')) {
+          return { categoryId: r.categoryId, type: r.type, learned: true };
+        }
+      }
+    }
+  }
 
   // 1) Aprender primero de movimientos anteriores del usuario
   for (const t of state.transactions) {
     const prev = stripAccents(t.subconcept || '');
     if (prev && prev.length >= 4 && norm.includes(prev)) {
       if ((isPos && t.type === 'income') || (!isPos && t.type !== 'income')) {
-        return { categoryId: t.categoryId, type: t.type };
+        return { categoryId: t.categoryId, type: t.type, learned: true };
       }
     }
   }
@@ -4850,6 +4924,7 @@ function parseBankLines(rawText) {
       id: uid(),
       include: !isTransfer, // Los traspasos internos vienen desmarcados para que tú los revises
       isTransfer,
+      learned: !!guess.learned,
       date,
       subconcept: concept,
       amount: Math.abs(amount),
@@ -5332,6 +5407,7 @@ function openImportPreviewSheet(items, fileName) {
                   <button type="button" class="imp-cat-btn" data-imp-cat="${idx}" style="background:${cat.bg}; color:${cat.color}">
                     ${escapeHtml(cat.name)}
                   </button>
+                  ${it.learned ? `<span class="pill-tag" style="background:var(--green-soft); color:var(--green)">Aprendido</span>` : ''}
                   ${it.isTransfer ? `<span class="pill-tag" style="background:var(--orange-soft); color:var(--orange)">Traspaso interno</span>` : ''}
                 </div>
               </div>
@@ -5368,6 +5444,10 @@ function openImportPreviewSheet(items, fileName) {
               const cat = getCat(cid);
               it.categoryId = cid;
               it.type = cat.type;
+              it.learned = true;
+              // Guardamos la regla para que el próximo mes lo categorice solo
+              learnMerchantRule(it.subconcept, cid, cat.type);
+              saveState();
               draw();
             }
           });
