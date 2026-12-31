@@ -847,6 +847,24 @@ function openEditHabitSheet(habit) {
   }, saveHabit);
 }
 
+// Comprueba si un comercio es una compra puntual de tienda (NO debe marcarse solo como recibo habitual)
+function isSporadicMerchant(categoryId, subconcept) {
+  const norm = stripAccents(subconcept || '');
+  const shopWords = /(farmacia|decathlon|sprinter|fnac|norma|comic|planeta|panini|steam|playstation|nintendo|xbox|zara|primark|pull|bershka|stradivarius|mango|uniqlo|h&m|zalando|shein|amazon|mercadona|carrefour|lidl|aldi|alcampo|eroski|consum|dia |supermerc|restaur|bar |cafe|granier|mcdonald|burger|kfc|glovo|uber|cabify|repsol|cepsa|galp|shell|plenoil|petroprix|gasolin|tiendanimal|kiwoko|zooplus|el corte ingles|ikea|leroy|media\s?markt|pccomp)/;
+  if (shopWords.test(norm)) return true;
+  if (['ropa', 'deporte', 'comida', 'ocio', 'mascota', 'transporte', 'otros'].includes(categoryId)) return true;
+  return false;
+}
+
+function isConsistentAmount(amounts) {
+  if (!amounts || amounts.length < 2) return false;
+  const nums = amounts.map(Number).filter(n => n > 0);
+  if (nums.length < 2) return false;
+  const avg = nums.reduce((s, x) => s + x, 0) / nums.length;
+  // Consideramos importe "fijo/previsible" si la desviación máxima respecto a la media es <= 22%
+  return nums.every(n => Math.abs(n - avg) / avg <= 0.22);
+}
+
 // ==========================================================
 // MOTOR DE APRENDIZAJE
 // ==========================================================
@@ -876,7 +894,18 @@ function computeLearnedHabits(targetMonth) {
   const habits = [];
   for (const g of groups.values()) {
     if (hiddenSet.has(g.key)) continue;
-    if (!g.explicitRecurring && g.months.size < 2) continue;
+    const isBillCat = ['suscripciones', 'casa', 'ahorro', 'inversion', 'nomina'].includes(g.categoryId);
+    const sporadic = isSporadicMerchant(g.categoryId, g.subconcept);
+    const consistent = isConsistentAmount(g.amounts);
+    // Solo consideramos habitual si:
+    // - Lo marcaste tú como recurrente, O
+    // - Es una categoría de recibo/fijo con >= 2 meses y monto parecido, O
+    // - NO es tienda puntual y aparece en >= 3 meses distintos con monto casi idéntico
+    const autoHabit = !sporadic && (
+      (isBillCat && g.months.size >= 2 && consistent) ||
+      (g.months.size >= 3 && consistent)
+    );
+    if (!g.explicitRecurring && !autoHabit) continue;
     const freq = new Map();
     for (const a of g.amounts) freq.set(a, (freq.get(a) || 0) + 1);
     let suggestedAmount = g.amounts[g.amounts.length - 1];
@@ -937,10 +966,18 @@ function computeForecastForMonth(targetMonth) {
     const distinctMonths = [...new Set(sorted.map(t => (t.date || '').slice(0, 7)).filter(Boolean))];
     const normName = stripAccents(g.subconcept);
     const hasAnnualWord = annualKeywords.test(normName);
+    const hasExplicitRec = sorted.some(t => t.recurring);
+    const isBillCat = ['suscripciones', 'casa'].includes(g.categoryId);
+    const sporadic = isSporadicMerchant(g.categoryId, g.subconcept);
+    const amounts = sorted.map(t => Number(t.amount) || 0);
+    const consistent = isConsistentAmount(amounts);
+
+    // Ignorar compras puntuales de tiendas (Farmacia, Decathlon, Fnac, Norma, Steam…) salvo que tú las marques fijas
+    if (!hasExplicitRec && !hasAnnualWord && sporadic) continue;
 
     let cadence = null;
     if (distinctMonths.length >= 2) {
-      // Comprobar intervalo medio en meses entre cobros
+      // Comprobar intervalo medio en meses entre cobros + consistencia de importe
       const monthNums = distinctMonths.map(mk => {
         const p = parseMonthKey(mk);
         return p.year * 12 + p.month;
@@ -949,9 +986,10 @@ function computeForecastForMonth(targetMonth) {
       for (let i = 1; i < monthNums.length; i++) gaps.push(monthNums[i] - monthNums[i - 1]);
       const avgGap = gaps.reduce((s, x) => s + x, 0) / gaps.length;
 
-      if (avgGap <= 1.6) {
+      const minMonths = (hasExplicitRec || isBillCat) ? 2 : 3;
+      if (distinctMonths.length >= minMonths && avgGap <= 1.45 && (hasExplicitRec || consistent)) {
         cadence = 'Mensual';
-      } else if (avgGap >= 2.5 && avgGap <= 3.8) {
+      } else if (distinctMonths.length >= 2 && avgGap >= 2.6 && avgGap <= 3.5 && (hasExplicitRec || consistent)) {
         const lastNum = monthNums[monthNums.length - 1];
         const targetNum = tYear * 12 + tMonthIdx;
         if (Math.abs((targetNum - lastNum) % 3) === 0 && targetNum >= lastNum) cadence = 'Trimestral';
@@ -960,7 +998,6 @@ function computeForecastForMonth(targetMonth) {
         if (lastM === tMonthIdx) cadence = 'Anual';
       }
     } else if (distinctMonths.length === 1 && hasAnnualWord) {
-      // Cobro único en 2026 con palabra clave anual (ej. seguro del coche) -> previsto mismo mes del año siguiente
       const prev = parseMonthKey(distinctMonths[0]);
       if (prev.month === tMonthIdx && prev.year < tYear) {
         cadence = 'Anual';
@@ -4254,7 +4291,7 @@ function renderHistory() {
         <div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('settings', 18)}</div>
         <div class="cat-meta">
           <div class="cat-name">Ajustes y datos</div>
-          <div class="cat-count">Tus datos se guardan en este dispositivo · v32</div>
+          <div class="cat-count">Tus datos se guardan en este dispositivo · v33</div>
         </div>
         <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
       </button>
