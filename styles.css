@@ -1252,24 +1252,90 @@ button:active {
 }
 
 /* Chart Card */
+.chart-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding-bottom: 4px;
+}
+
+.chart-scroll::-webkit-scrollbar {
+  display: none;
+}
+
 .chart-bars {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  height: 152px;
+  height: 162px;
   gap: 8px;
-  padding-top: 10px;
+  padding-top: 16px;
+}
+
+.chart-bars.wide {
+  width: max-content;
+  min-width: 100%;
+  justify-content: flex-start;
+  gap: 10px;
+  padding-right: 6px;
 }
 
 .chart-col {
   flex: 1;
+  min-width: 42px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: flex-end;
-  gap: 7px;
+  gap: 6px;
   height: 100%;
 }
+
+.chart-bars.wide .chart-col {
+  flex: 0 0 46px;
+}
+
+.chart-val-top {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.month-detail-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 0.5px solid var(--separator);
+}
+
+.md-box {
+  background: var(--fill);
+  border-radius: 14px;
+  padding: 8px 6px;
+  text-align: center;
+}
+
+.md-lbl {
+  display: block;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+}
+
+.md-val {
+  font-size: 13px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.md-val.inc { color: var(--green); }
+.md-val.sav { color: var(--indigo); }
 
 .chart-stack {
   display: flex;
