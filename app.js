@@ -902,6 +902,96 @@ function computeLearnedHabits(targetMonth) {
   });
 }
 
+// Previsión inteligente de cobros (mensuales, trimestrales y anuales como seguro del coche)
+// NO crea apuntes falsos: solo predice y se auto-marca como "Verificado ✓" al llegar tu extracto real.
+function computeForecastForMonth(targetMonth) {
+  const { year: tYear, month: tMonthIdx } = parseMonthKey(targetMonth);
+  const annualKeywords = /(seguro|itv|impuesto|ibi|circulacion|anual|asociacion|cancer|aecc|ong|prime|dominio|matricula|revision|colegio|federacion)/;
+  const hiddenSet = new Set(Array.isArray(state.hiddenHabits) ? state.hiddenHabits : []);
+  const groups = new Map();
+
+  for (const t of state.transactions) {
+    if (t.type !== 'expense') continue;
+    const key = `${t.categoryId}__${stripAccents(t.subconcept || '').trim()}`;
+    if (hiddenSet.has(key)) continue;
+    if (!groups.has(key)) {
+      groups.set(key, {
+        key,
+        categoryId: t.categoryId,
+        subconcept: t.subconcept || getCat(t.categoryId).name,
+        entries: []
+      });
+    }
+    groups.get(key).entries.push(t);
+  }
+
+  const currentMonthKeys = new Set(
+    getMonthTx(targetMonth)
+      .filter(t => t.type === 'expense')
+      .map(t => `${t.categoryId}__${stripAccents(t.subconcept || '').trim()}`)
+  );
+
+  const forecasts = [];
+  for (const g of groups.values()) {
+    const sorted = g.entries.slice().sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+    const distinctMonths = [...new Set(sorted.map(t => (t.date || '').slice(0, 7)).filter(Boolean))];
+    const normName = stripAccents(g.subconcept);
+    const hasAnnualWord = annualKeywords.test(normName);
+
+    let cadence = null;
+    if (distinctMonths.length >= 2) {
+      // Comprobar intervalo medio en meses entre cobros
+      const monthNums = distinctMonths.map(mk => {
+        const p = parseMonthKey(mk);
+        return p.year * 12 + p.month;
+      }).sort((a, b) => a - b);
+      const gaps = [];
+      for (let i = 1; i < monthNums.length; i++) gaps.push(monthNums[i] - monthNums[i - 1]);
+      const avgGap = gaps.reduce((s, x) => s + x, 0) / gaps.length;
+
+      if (avgGap <= 1.6) {
+        cadence = 'Mensual';
+      } else if (avgGap >= 2.5 && avgGap <= 3.8) {
+        const lastNum = monthNums[monthNums.length - 1];
+        const targetNum = tYear * 12 + tMonthIdx;
+        if (Math.abs((targetNum - lastNum) % 3) === 0 && targetNum >= lastNum) cadence = 'Trimestral';
+      } else if (avgGap >= 11 && avgGap <= 13) {
+        const lastM = parseMonthKey(distinctMonths[distinctMonths.length - 1]).month;
+        if (lastM === tMonthIdx) cadence = 'Anual';
+      }
+    } else if (distinctMonths.length === 1 && hasAnnualWord) {
+      // Cobro único en 2026 con palabra clave anual (ej. seguro del coche) -> previsto mismo mes del año siguiente
+      const prev = parseMonthKey(distinctMonths[0]);
+      if (prev.month === tMonthIdx && prev.year < tYear) {
+        cadence = 'Anual';
+      }
+    }
+
+    if (!cadence) continue;
+
+    // Día previsto: mediana de los días del mes en que suele caer
+    const days = sorted.map(t => Number((t.date || '').slice(8, 10))).filter(d => d >= 1 && d <= 31).sort((a, b) => a - b);
+    const expectedDay = days.length ? days[Math.floor(days.length / 2)] : 1;
+    // Importe previsto: último valor cobrado
+    const expectedAmount = Number(sorted[sorted.length - 1].amount) || 0;
+    const paidThisMonth = currentMonthKeys.has(g.key);
+    const skipped = isHabitSkipped(targetMonth, g.key);
+
+    forecasts.push({
+      key: g.key,
+      categoryId: g.categoryId,
+      subconcept: g.subconcept,
+      cadence,
+      expectedDay,
+      expectedAmount,
+      paidThisMonth,
+      skipped
+    });
+  }
+
+  return forecasts.sort((a, b) => a.expectedDay - b.expectedDay);
+}
+
 function getSmartAmountsForCategory(catId) {
   const cat = getCat(catId);
   const freq = new Map();
@@ -1188,6 +1278,10 @@ function renderHome() {
     ? 'Sin movimientos'
     : totals.balance >= 0 ? 'En positivo' : 'Por encima';
 
+  const forecasts = computeForecastForMonth(ui.currentMonth);
+  const pendingForecast = forecasts.filter(x => !x.paidThisMonth && !x.skipped);
+  const pendingForecastSum = pendingForecast.reduce((s, x) => s + x.expectedAmount, 0);
+
   const visibleHabits = habits.filter(h => !h.skippedThisMonth);
   el.innerHTML = `
     <div class="hero-card">
@@ -1223,6 +1317,13 @@ function renderHome() {
         </div>
       </div>
     </div>
+
+    ${pendingForecast.length ? `
+      <button type="button" class="merge-banner" id="home-forecast-banner" style="background:rgba(0,122,255,0.09); border-color:rgba(0,122,255,0.2); color:var(--accent); width:100%">
+        <span>${pendingForecast.length} cobro${pendingForecast.length === 1 ? '' : 's'} previsto${pendingForecast.length === 1 ? '' : 's'} este mes · ~${formatMoney(pendingForecastSum)}</span>
+        <span style="font-size:11.5px; font-weight:700">Ver ›</span>
+      </button>
+    ` : ''}
 
     ${visibleHabits.length ? `
       <div class="section-head">
@@ -1291,6 +1392,11 @@ function renderHome() {
   });
   const seeHabits = document.getElementById('home-see-habits');
   if (seeHabits) seeHabits.addEventListener('click', () => switchTab('history'));
+  const fcBanner = document.getElementById('home-forecast-banner');
+  if (fcBanner) fcBanner.addEventListener('click', () => {
+    ui.openCats.add('__forecast__');
+    switchTab('history');
+  });
 }
 
 function renderTxRow(t, compact = false) {
@@ -3922,6 +4028,10 @@ function renderHistory() {
 
   const habits = computeLearnedHabits(ui.currentMonth);
   const pending = habits.filter(h => !h.addedThisMonth && !h.skippedThisMonth && !getCat(h.categoryId).variableMonthly);
+  const forecasts = computeForecastForMonth(ui.currentMonth);
+  const fcOpen = ui.openCats.has('__forecast__');
+  const fcPendingSum = forecasts.filter(x => !x.paidThisMonth && !x.skipped).reduce((s, x) => s + x.expectedAmount, 0);
+  const fcDoneCount = forecasts.filter(x => x.paidThisMonth).length;
   const habitsOpen = ui.openCats.has('__habits__');
   const histTxsOpen = ui.openCats.has('__hist_txs__');
   const settingsOpen = ui.openCats.has('__settings__');
@@ -4053,6 +4163,47 @@ function renderHistory() {
       </div>
     ` : ''}
 
+    <div class="cat-card ${fcOpen ? 'open' : ''}" id="forecast-card">
+      <button type="button" class="cat-head" id="forecast-toggle" aria-expanded="${fcOpen}">
+        <div class="icon-box sm" style="background:var(--orange-soft); color:var(--orange)">${iconSvg('calendar', 17)}</div>
+        <div class="cat-meta">
+          <div class="cat-name">Previsión de cobros (${MONTHS_SHORT[parseMonthKey(ui.currentMonth).month]})</div>
+          <div class="cat-count">${forecasts.length ? `${fcDoneCount}/${forecasts.length} verificados · faltan ~${formatMoney(fcPendingSum)}` : 'Se llena solo con tu historial'}</div>
+        </div>
+        <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
+      </button>
+      <div class="cat-body-wrap">
+        <div class="cat-body-inner">
+          <div class="cat-body">
+            ${forecasts.length ? forecasts.map(fc => {
+              const cat = getCat(fc.categoryId);
+              const done = fc.paidThisMonth || fc.skipped;
+              return `
+                <div class="learned-row">
+                  ${renderIconBox(cat, 'sm')}
+                  <div class="tx-info">
+                    <div class="tx-title">
+                      <span>${escapeHtml(fc.subconcept)}</span>
+                      <span class="pill-tag" style="background:${fc.cadence === 'Anual' ? 'var(--orange-soft)' : 'var(--fill)'}; color:${fc.cadence === 'Anual' ? 'var(--orange)' : 'var(--text-secondary)'}">${fc.cadence}</span>
+                    </div>
+                    <div class="tx-meta">Día ~${fc.expectedDay} · ~${formatMoney(fc.expectedAmount)}${fc.skipped && !fc.paidThisMonth ? ' · Saltado' : ''}</div>
+                  </div>
+                  ${fc.paidThisMonth
+                    ? `<span class="mini-pill-btn done">Llegó ✓</span>`
+                    : fc.skipped
+                      ? `<button type="button" class="skip-pill" data-unskip-key="${escapeHtml(fc.key)}">Deshacer</button>`
+                      : `<button type="button" class="skip-pill" data-skip-key="${escapeHtml(fc.key)}">Este mes no</button>`
+                  }
+                </div>
+              `;
+            }).join('') : `
+              <p style="font-size:12.5px; color:var(--text-tertiary)">Detectará automáticamente suscripciones mensuales, trimestrales y pagos anuales (seguro coche, ITV, asociaciones, etc.) en cuanto existan en tu historial. No añade movimientos falsos: se marca solo <strong>Llegó ✓</strong> al subir tu extracto.</p>
+            `}
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div class="cat-card ${habitsOpen ? 'open' : ''}" id="habits-card">
       <button type="button" class="cat-head" id="habits-toggle" aria-expanded="${habitsOpen}">
         <div class="icon-box sm" style="background:var(--indigo-soft); color:var(--indigo)">${iconSvg('repeat', 17)}</div>
@@ -4103,7 +4254,7 @@ function renderHistory() {
         <div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('settings', 18)}</div>
         <div class="cat-meta">
           <div class="cat-name">Ajustes y datos</div>
-          <div class="cat-count">Tus datos se guardan en este dispositivo · v31</div>
+          <div class="cat-count">Tus datos se guardan en este dispositivo · v32</div>
         </div>
         <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
       </button>
@@ -4312,6 +4463,14 @@ function renderHistory() {
     });
   }
 
+  const fcToggle = document.getElementById('forecast-toggle');
+  if (fcToggle) {
+    fcToggle.addEventListener('click', () => {
+      const card = document.getElementById('forecast-card');
+      if (ui.openCats.has('__forecast__')) { ui.openCats.delete('__forecast__'); card.classList.remove('open'); }
+      else { ui.openCats.add('__forecast__'); card.classList.add('open'); }
+    });
+  }
   const htToggle = document.getElementById('hist-txs-toggle');
   if (htToggle) {
     htToggle.addEventListener('click', () => {
