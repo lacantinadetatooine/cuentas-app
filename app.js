@@ -150,9 +150,10 @@ const DEFAULT_CATEGORIES = [
 ];
 
 const DEFAULT_GOALS = [
-  { id: 'goal_piso', name: 'Entrada piso', icon: 'home', color: '#007AFF', bg: 'rgba(0, 122, 255, 0.12)', target: 25000, initialSaved: 4200 },
-  { id: 'goal_viaje', name: 'Viaje', icon: 'plane', color: '#0891B2', bg: 'var(--teal-soft)', target: 2000, initialSaved: 450 },
-  { id: 'goal_obra', name: 'Obra / Reforma', icon: 'wrench', color: '#F97316', bg: 'var(--orange-soft)', target: 6000, initialSaved: 800 }
+  { id: 'goal_sdcc', name: 'San Diego Comic Con Málaga', icon: 'star', color: '#EAB308', bg: 'rgba(234, 179, 8, 0.16)', target: 2000, initialSaved: 0 },
+  { id: 'goal_piso', name: 'Entrada piso', icon: 'home', color: '#007AFF', bg: 'rgba(0, 122, 255, 0.12)', target: 25000, initialSaved: 0 },
+  { id: 'goal_viaje', name: 'Viaje', icon: 'plane', color: '#0891B2', bg: 'var(--teal-soft)', target: 2000, initialSaved: 0 },
+  { id: 'goal_obra', name: 'Obra / Reforma', icon: 'wrench', color: '#F97316', bg: 'var(--orange-soft)', target: 6000, initialSaved: 0 }
 ];
 
 function pad2(n) { return String(n).padStart(2, '0'); }
@@ -196,34 +197,33 @@ function escapeHtml(s) {
 }
 
 function createSampleData() {
-  const m0 = getMonthKey(new Date());
-  const m1 = shiftMonthKey(m0, -1);
-  const m2 = shiftMonthKey(m0, -2);
-  return [
-    { id: uid(), type: 'income', categoryId: 'nomina', subconcept: 'Cobro nómina', amount: 1450, date: `${m2}-01`, recurring: true, note: '' },
-    { id: uid(), type: 'expense', categoryId: 'casa', subconcept: 'Aporte mensual', amount: 300, date: `${m2}-02`, recurring: true, note: 'Dinero para casa' },
-    { id: uid(), type: 'savings', categoryId: 'ahorro', subconcept: 'Ahorro mensual', goalId: 'goal_piso', amount: 250, date: `${m2}-03`, recurring: true, note: '' },
-    { id: uid(), type: 'savings', categoryId: 'inversion', subconcept: 'Fondos / ETFs', amount: 100, date: `${m2}-03`, recurring: true, note: 'Aportación automática' },
-    { id: uid(), type: 'expense', categoryId: 'deporte', subconcept: 'Gimnasio / Cuota', amount: 39, date: `${m2}-05`, recurring: true, note: '' },
-    { id: uid(), type: 'expense', categoryId: 'suscripciones', subconcept: 'Móvil / Fibra', amount: 25, date: `${m2}-06`, recurring: true, note: '' },
-    { id: uid(), type: 'expense', categoryId: 'ropa', subconcept: 'Ropa', amount: 54, date: `${m2}-14`, recurring: false, note: 'Sudadera' },
-    { id: uid(), type: 'expense', categoryId: 'comida', subconcept: 'Supermercado', amount: 68, date: `${m2}-18`, recurring: false, note: '' },
-    { id: uid(), type: 'expense', categoryId: 'ocio', subconcept: 'Salidas / Plan', amount: 42, date: `${m2}-24`, recurring: false, note: 'Cena con amigos' },
+  // Sin datos inventados: si no hay apuntes, no se muestra nada.
+  return [];
+}
 
-    { id: uid(), type: 'income', categoryId: 'nomina', subconcept: 'Cobro nómina', amount: 1520, date: `${m1}-01`, recurring: true, note: '' },
-    { id: uid(), type: 'expense', categoryId: 'casa', subconcept: 'Aporte mensual', amount: 300, date: `${m1}-02`, recurring: true, note: 'Dinero para casa' },
-    { id: uid(), type: 'savings', categoryId: 'ahorro', subconcept: 'Ahorro mensual', goalId: 'goal_viaje', amount: 150, date: `${m1}-03`, recurring: false, note: '' },
-    { id: uid(), type: 'savings', categoryId: 'ahorro', subconcept: 'Ahorro mensual', goalId: 'goal_obra', amount: 100, date: `${m1}-03`, recurring: false, note: '' },
-    { id: uid(), type: 'savings', categoryId: 'inversion', subconcept: 'Fondos / ETFs', amount: 100, date: `${m1}-03`, recurring: true, note: 'Aportación automática' },
-    { id: uid(), type: 'expense', categoryId: 'deporte', subconcept: 'Gimnasio / Cuota', amount: 39, date: `${m1}-05`, recurring: true, note: '' },
-    { id: uid(), type: 'expense', categoryId: 'suscripciones', subconcept: 'Móvil / Fibra', amount: 25, date: `${m1}-06`, recurring: true, note: '' },
-    { id: uid(), type: 'expense', categoryId: 'deporte', subconcept: 'Material / Equipo', amount: 65, date: `${m1}-11`, recurring: false, note: 'Zapatillas entreno' },
-    { id: uid(), type: 'expense', categoryId: 'ropa', subconcept: 'Calzado', amount: 79, date: `${m1}-19`, recurring: false, note: '' },
-    { id: uid(), type: 'expense', categoryId: 'comida', subconcept: 'Restaurante', amount: 34, date: `${m1}-22`, recurring: false, note: '' },
-
-    { id: uid(), type: 'expense', categoryId: 'casa', subconcept: 'Aporte mensual', amount: 300, date: `${m0}-02`, recurring: true, note: 'Dinero para casa' },
-    { id: uid(), type: 'expense', categoryId: 'ropa', subconcept: 'Ropa', amount: 39.9, date: `${m0}-08`, recurring: false, note: 'Camiseta básica' }
-  ];
+function isLegacyDemoTx(t) {
+  // Detecta exclusivamente los apuntes falsos exactos del ejemplo inicial
+  const demoSignatures = new Set([
+    'nomina|Nómina mensual|1450|',
+    'nomina|Cobro nómina|1450|',
+    'nomina|Cobro nómina|1520|',
+    'casa|Aporte mensual|300|Dinero para casa',
+    'ahorro|Ahorro mensual|250|',
+    'ahorro|Ahorro mensual|150|',
+    'ahorro|Ahorro mensual|100|',
+    'inversion|Fondos / ETFs|100|Aportación automática',
+    'deporte|Gimnasio / Cuota|39|',
+    'suscripciones|Móvil / Fibra|25|',
+    'ropa|Ropa|54|Sudadera',
+    'comida|Supermercado|68|',
+    'ocio|Salidas / Plan|42|Cena con amigos',
+    'deporte|Material / Equipo|65|Zapatillas entreno',
+    'ropa|Calzado|79|',
+    'comida|Restaurante|34|',
+    'ropa|Ropa|39.9|Camiseta básica'
+  ]);
+  const sig = `${t.categoryId}|${t.subconcept || ''}|${Number(t.amount)}|${t.note || ''}`;
+  return demoSignatures.has(sig);
 }
 
 let state = {
@@ -233,7 +233,10 @@ let state = {
   transactions: [],
   customSubconcepts: {},
   skippedHabits: {}, // { 'YYYY-MM': ['habitKey', ...] }
+  hiddenHabits: [], // ['habitKey', ...] eliminados de habituales
   lastSubByCat: {}, // { catId: 'subconcept' }
+  cleanedDemoV10: false,
+  sdccAddedV10: false,
   lastUsed: { type: 'expense', categoryId: 'casa', subconcept: 'Aporte mensual' },
   isDemoData: false
 };
@@ -325,18 +328,47 @@ function loadState() {
           : structuredClone(DEFAULT_GOALS),
         transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
         customSubconcepts: parsed.customSubconcepts || {},
+        hiddenHabits: Array.isArray(parsed.hiddenHabits) ? parsed.hiddenHabits : [],
         lastUsed: parsed.lastUsed || state.lastUsed
       };
+      // Migración única v10: limpiar los datos falsos de ejemplo y añadir San Diego Comic Con Málaga
+      let changed = false;
+      if (!state.cleanedDemoV10) {
+        if (state.isDemoData) {
+          state.transactions = state.transactions.filter(t => !isLegacyDemoTx(t));
+          state.isDemoData = false;
+        }
+        state.cleanedDemoV10 = true;
+        changed = true;
+      }
+      if (!state.sdccAddedV10) {
+        if (!state.goals.some(g => g.id === 'goal_sdcc' || (g.name || '').toLowerCase().includes('comic con'))) {
+          state.goals.unshift({
+            id: 'goal_sdcc',
+            name: 'San Diego Comic Con Málaga',
+            icon: 'star',
+            color: '#EAB308',
+            bg: 'rgba(234, 179, 8, 0.16)',
+            target: 2000,
+            initialSaved: 0
+          });
+        }
+        state.sdccAddedV10 = true;
+        changed = true;
+      }
+      if (changed) saveState();
     } else {
-      state.transactions = createSampleData();
+      state.transactions = [];
       state.goals = structuredClone(DEFAULT_GOALS);
-      state.isDemoData = true;
+      state.isDemoData = false;
+      state.cleanedDemoV10 = true;
+      state.sdccAddedV10 = true;
       saveState();
     }
   } catch {
-    state.transactions = createSampleData();
+    state.transactions = [];
     state.goals = structuredClone(DEFAULT_GOALS);
-    state.isDemoData = true;
+    state.isDemoData = false;
   }
   ui.addForm.type = state.lastUsed.type || 'expense';
   ui.addForm.categoryId = state.lastUsed.categoryId || 'casa';
@@ -433,6 +465,64 @@ function toggleSkipHabit(monthKey, habitKey, skip) {
   saveState();
 }
 
+function openEditHabitSheet(habit) {
+  const cat = getCat(habit.categoryId);
+  const saveHabit = () => {
+    const body = document.getElementById('sheet-body');
+    const newName = (body.querySelector('#h-name').value || '').trim();
+    const newAmt = parseFloat(String(body.querySelector('#h-amount').value).replace(',', '.'));
+    if (!newName) { showToast('Escribe un nombre'); return false; }
+    // Actualiza el concepto y el importe sugerido en sus movimientos recurrentes
+    state.transactions.forEach(t => {
+      const k = `${t.categoryId}__${(t.subconcept || '').trim().toLowerCase()}`;
+      if (k === habit.key) {
+        t.subconcept = newName;
+        if (newAmt > 0 && t.recurring) t.amount = newAmt;
+      }
+    });
+    saveState();
+    renderActiveView();
+    showToast('Habitual actualizado');
+    return true;
+  };
+
+  openSheet('Editar habitual', `
+    <div class="bubble-grid">
+      <div class="bubble-trigger">
+        <div class="bt-left" style="flex:1">
+          ${renderIconBox(cat, 'sm')}
+          <input type="text" id="h-name" class="bt-input" style="text-align:left" value="${escapeHtml(habit.subconcept)}">
+        </div>
+      </div>
+      <div class="bubble-trigger">
+        <span class="bt-caption">Importe habitual (€)</span>
+        <input type="number" inputmode="decimal" step="0.01" id="h-amount" class="bt-input" style="font-weight:700; color:var(--accent)" value="${habit.suggestedAmount}">
+      </div>
+    </div>
+    <button type="button" class="primary-btn" id="h-skip-month" style="background:var(--fill); color:var(--text); box-shadow:none">Saltar solo este mes (0 €)</button>
+    <button type="button" class="primary-btn danger" id="h-delete-habit">Eliminar de habituales</button>
+  `, (body) => {
+    body.querySelector('#h-skip-month').addEventListener('click', () => {
+      toggleSkipHabit(ui.currentMonth, habit.key, true);
+      closeSheet(false);
+      renderActiveView();
+      showToast('Saltado este mes (0 €)');
+    });
+    body.querySelector('#h-delete-habit').addEventListener('click', () => {
+      if (!Array.isArray(state.hiddenHabits)) state.hiddenHabits = [];
+      if (!state.hiddenHabits.includes(habit.key)) state.hiddenHabits.push(habit.key);
+      state.transactions.forEach(t => {
+        const k = `${t.categoryId}__${(t.subconcept || '').trim().toLowerCase()}`;
+        if (k === habit.key) t.recurring = false;
+      });
+      saveState();
+      closeSheet(false);
+      renderActiveView();
+      showToast(`"${habit.subconcept}" eliminado de habituales`);
+    });
+  }, saveHabit);
+}
+
 // ==========================================================
 // MOTOR DE APRENDIZAJE
 // ==========================================================
@@ -457,8 +547,10 @@ function computeLearnedHabits(targetMonth) {
     getMonthTx(targetMonth).map(t => `${t.categoryId}__${(t.subconcept || '').trim().toLowerCase()}`)
   );
 
+  const hiddenSet = new Set(Array.isArray(state.hiddenHabits) ? state.hiddenHabits : []);
   const habits = [];
   for (const g of groups.values()) {
+    if (hiddenSet.has(g.key)) continue;
     if (!g.explicitRecurring && g.months.size < 2) continue;
     const freq = new Map();
     for (const a of g.amounts) freq.set(a, (freq.get(a) || 0) + 1);
@@ -1442,9 +1534,13 @@ function renderGoals() {
 
 function openGoalSheet(goalId) {
   const existing = goalId ? getGoal(goalId) : null;
+  let draftName = existing ? existing.name : '';
+  let draftTarget = existing ? String(existing.target) : '';
+  let draftInit = existing ? String(existing.initialSaved || 0) : '0';
   let icon = existing ? existing.icon : 'home';
   let color = existing ? existing.color : '#007AFF';
   const colorChoices = [
+    { value: '#EAB308', bg: 'rgba(234, 179, 8, 0.16)', label: 'Amarillo' },
     { value: '#007AFF', bg: 'rgba(0, 122, 255, 0.12)', label: 'Azul' },
     { value: '#0891B2', bg: 'var(--teal-soft)', label: 'Turquesa' },
     { value: '#F97316', bg: 'var(--orange-soft)', label: 'Naranja' },
@@ -1453,13 +1549,23 @@ function openGoalSheet(goalId) {
     { value: '#EC4899', bg: 'var(--pink-soft)', label: 'Rosa' }
   ];
 
+  const syncDrafts = () => {
+    const body = document.getElementById('sheet-body');
+    const nEl = body.querySelector('#g-name');
+    const tEl = body.querySelector('#g-target');
+    const iEl = body.querySelector('#g-init');
+    if (nEl) draftName = nEl.value;
+    if (tEl) draftTarget = tEl.value;
+    if (iEl) draftInit = iEl.value;
+  };
+
   const draw = () => {
     const bg = (colorChoices.find(c => c.value === color) || colorChoices[0]).bg;
     const saveGoal = () => {
-      const body = document.getElementById('sheet-body');
-      const name = body.querySelector('#g-name').value.trim();
-      const target = parseFloat(String(body.querySelector('#g-target').value).replace(',', '.'));
-      const initialSaved = parseFloat(String(body.querySelector('#g-init').value).replace(',', '.')) || 0;
+      syncDrafts();
+      const name = draftName.trim();
+      const target = parseFloat(String(draftTarget).replace(',', '.'));
+      const initialSaved = parseFloat(String(draftInit).replace(',', '.')) || 0;
       if (!name || !target || target <= 0) { showToast('Pon nombre y objetivo válido'); return false; }
       const chosenBg = (colorChoices.find(c => c.value === color) || colorChoices[0]).bg;
       if (existing) {
@@ -1478,39 +1584,48 @@ function openGoalSheet(goalId) {
         <div class="bubble-trigger">
           <div class="bt-left" style="flex:1">
             ${renderIconBox({ icon, color, bg }, 'sm')}
-            <input type="text" id="g-name" class="bt-input" style="text-align:left" placeholder="Ej. Entrada piso, Viaje, Obra…" value="${escapeHtml(existing ? existing.name : '')}">
+            <input type="text" id="g-name" class="bt-input" style="text-align:left" placeholder="Ej. Entrada piso, Viaje, Obra…" value="${escapeHtml(draftName)}">
           </div>
         </div>
         <div class="bubble-trigger">
           <span class="bt-caption">Meta (€)</span>
-          <input type="number" inputmode="decimal" id="g-target" class="bt-input" style="font-weight:700; color:var(--accent)" placeholder="5000" value="${existing ? existing.target : ''}">
+          <input type="number" inputmode="decimal" id="g-target" class="bt-input" style="font-weight:700; color:var(--accent)" placeholder="5000" value="${escapeHtml(draftTarget)}">
         </div>
         <div class="bubble-trigger">
           <span class="bt-caption">Ya ahorrado (€)</span>
-          <input type="number" inputmode="decimal" id="g-init" class="bt-input" placeholder="0" value="${existing ? (existing.initialSaved || 0) : 0}">
+          <input type="number" inputmode="decimal" id="g-init" class="bt-input" placeholder="0" value="${escapeHtml(draftInit)}">
         </div>
-        <button class="bubble-trigger" id="g-pick-icon">
+        <button type="button" class="bubble-trigger" id="g-pick-icon">
           <span class="bt-caption">Icono</span>
           <span class="bt-chip">${escapeHtml(icon)} ${iconSvg('chevron', 13, 2.5)}</span>
         </button>
-        <button class="bubble-trigger" id="g-pick-color">
+        <button type="button" class="bubble-trigger" id="g-pick-color">
           <span class="bt-caption">Color</span>
-          <span class="bt-chip">${(colorChoices.find(c => c.value === color) || colorChoices[0]).label} ${iconSvg('chevron', 13, 2.5)}</span>
+          <span class="bt-chip" style="gap:6px"><i class="dot" style="background:${color}; width:10px; height:10px"></i>${(colorChoices.find(c => c.value === color) || colorChoices[0]).label} ${iconSvg('chevron', 13, 2.5)}</span>
         </button>
       </div>
-      ${existing ? `<button class="primary-btn danger" id="g-del">Eliminar objetivo</button>` : ''}
+      ${existing ? `<button type="button" class="primary-btn danger" id="g-del">Eliminar objetivo</button>` : ''}
     `, (body) => {
+      body.querySelector('#g-name').addEventListener('input', (e) => { draftName = e.target.value; });
+      body.querySelector('#g-target').addEventListener('input', (e) => { draftTarget = e.target.value; });
+      body.querySelector('#g-init').addEventListener('input', (e) => { draftInit = e.target.value; });
       body.querySelector('#g-pick-icon').addEventListener('click', () => {
+        syncDrafts();
         openBubblePicker({
           title: 'Icono', selected: icon, chips: true,
-          options: ['home', 'plane', 'wrench', 'car', 'shield', 'star', 'gift', 'heart'].map(k => ({ value: k, label: k })),
+          options: ['star', 'home', 'plane', 'wrench', 'car', 'shield', 'gift', 'heart', 'paw'].map(k => ({ value: k, label: k })),
           onSelect: (v) => { icon = v; draw(); }
         });
       });
       body.querySelector('#g-pick-color').addEventListener('click', () => {
+        syncDrafts();
         openBubblePicker({
-          title: 'Color', selected: color, chips: true,
-          options: colorChoices.map(c => ({ value: c.value, label: c.label })),
+          title: 'Color', selected: color,
+          options: colorChoices.map(c => ({
+            value: c.value,
+            label: c.label,
+            iconHtml: `<div class="icon-box xs" style="background:${c.bg}"><i class="dot" style="background:${c.value}; width:12px; height:12px"></i></div>`
+          })),
           onSelect: (v) => { color = v; draw(); }
         });
       });
@@ -1583,6 +1698,11 @@ function renderHistory() {
         <span class="section-title">${isFiltered ? `Evolución · ${escapeHtml(catLabel !== 'Todas las categorías' ? catLabel : typeLabels[flt.type])}` : `Últimos ${nMonths} meses`}</span>
         <span class="pill-tag" style="background:var(--fill); color:var(--text-secondary)">${filteredTxs.length} mov.</span>
       </div>
+      ${state.transactions.length === 0 ? `
+        <div class="empty-state" style="padding:20px 10px">
+          <p>Aún no tienes datos registrados. Cuando añadas tu primer movimiento verás aquí tu evolución real mes a mes.</p>
+        </div>
+      ` : `
       <div class="chart-bars">
         ${series.map(s => {
           const lbl = MONTHS_SHORT[parseMonthKey(s.mk).month];
@@ -1623,6 +1743,7 @@ function renderHistory() {
           <span><i class="dot" style="background:#818CF8"></i>Ahorro / Inv.</span>
         </div>
       `}
+      `}
     </div>
 
     ${isFiltered ? `
@@ -1643,19 +1764,21 @@ function renderHistory() {
         const isVar = !!cat.variableMonthly;
         return `
           <div class="learned-row">
-            ${renderIconBox(cat, 'sm')}
-            <div class="tx-info">
-              <div class="tx-title">${escapeHtml(h.subconcept)}</div>
-              <div class="tx-meta">${cat.name} · ${h.skippedThisMonth ? 'Saltado este mes (0 €)' : (isVar ? 'Variable cada mes' : `~${formatMoney(h.suggestedAmount)}/mes`)}</div>
-            </div>
+            <button type="button" data-edit-habit="${escapeHtml(h.key)}" style="display:flex; align-items:center; gap:11px; flex:1; min-width:0; text-align:left">
+              ${renderIconBox(cat, 'sm')}
+              <div class="tx-info">
+                <div class="tx-title">${escapeHtml(h.subconcept)}</div>
+                <div class="tx-meta">${cat.name} · ${h.skippedThisMonth ? 'Saltado este mes (0 €)' : (isVar ? 'Variable cada mes' : `~${formatMoney(h.suggestedAmount)}/mes`)}</div>
+              </div>
+            </button>
             ${h.addedThisMonth ? `
-              <button class="mini-pill-btn done" disabled>Listo</button>
+              <button class="mini-pill-btn" data-edit-habit="${escapeHtml(h.key)}" style="background:var(--green-soft); color:var(--green)">Listo</button>
             ` : h.skippedThisMonth ? `
               <button class="skip-pill" data-unskip-key="${escapeHtml(h.key)}">Restaurar</button>
             ` : `
               <div style="display:flex; gap:5px; align-items:center">
-                <button class="skip-pill" data-skip-key="${escapeHtml(h.key)}">No este mes</button>
-                <button class="mini-pill-btn" data-habit-key="${escapeHtml(h.key)}">${isVar ? 'Poner €' : '+'}</button>
+                <button class="skip-pill" data-edit-habit="${escapeHtml(h.key)}">Editar</button>
+                <button class="mini-pill-btn" data-habit-key="${escapeHtml(h.key)}">${isVar ? '€' : '+'}</button>
               </div>
             `}
           </div>
@@ -1752,6 +1875,12 @@ function renderHistory() {
   bindSwipeHandlers(el);
   el.querySelectorAll('.chart-col').forEach(btn => {
     btn.addEventListener('click', () => { ui.currentMonth = btn.dataset.pickMonth; renderHeader(); renderHistory(); });
+  });
+  el.querySelectorAll('[data-edit-habit]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const h = habits.find(x => x.key === btn.dataset.editHabit);
+      if (h) openEditHabitSheet(h);
+    });
   });
   el.querySelectorAll('[data-skip-key]').forEach(btn => {
     btn.addEventListener('click', () => {
