@@ -2441,12 +2441,13 @@ function renderHistory() {
   const nMonths = isYearMode ? (curMonthIdx + 1) : (Number(flt.months) || 6);
   const months = [];
   if (isYearMode) {
-    // Desde enero del año efectivo (que YA incluye la nómina del 30 dic del año anterior!) hasta el mes actual
-    for (let m = 0; m <= curMonthIdx; m++) months.push(`${curYear}-${pad2(m + 1)}`);
+    // Mostramos los 12 meses del año seleccionado (Ene → Dic) con scroll horizontal para que nunca se corte ninguno
+    for (let m = 0; m < 12; m++) months.push(`${curYear}-${pad2(m + 1)}`);
   } else {
     for (let i = -(nMonths - 1); i <= 0; i++) months.push(shiftMonthKey(ui.currentMonth, i));
   }
   const monthSet = new Set(months);
+  const effectiveMonthCount = isYearMode ? Math.max(1, curMonthIdx + 1) : nMonths;
   const periodLabel = isYearMode ? `Año ${curYear}` : `${nMonths} meses`;
 
   const selectedCatIds = Array.isArray(flt.categoryIds) ? flt.categoryIds : [];
@@ -2477,8 +2478,11 @@ function renderHistory() {
     : Math.max(100, ...series.flatMap(s => [s.income, s.expense, s.savings]));
 
   const totalFiltered = filteredTxs.reduce((s, t) => s + (Number(t.amount) || 0), 0);
-  const avgFiltered = totalFiltered / nMonths;
+  const avgFiltered = totalFiltered / effectiveMonthCount;
   const peakFiltered = isFiltered ? Math.max(0, ...series.map(s => s.val)) : Math.max(0, ...series.map(s => s.expense));
+  const selectedMonthTotals = getMonthTotals(ui.currentMonth);
+  const selectedMonthTxs = getMonthTx(ui.currentMonth);
+  const isWideChart = months.length > 6;
 
   const typeLabels = { all: 'Todo', expense: 'Gastos', savings: 'Ahorro / Inv.', income: 'Ingresos' };
   const catLabel = selectedCatIds.length === 0
@@ -2528,33 +2532,38 @@ function renderHistory() {
           <button type="button" class="bubble-inline-btn" id="btn-empty-import-bank" style="margin:12px auto 0">${iconSvg('plus', 14, 2.6)} Subir extracto (PDF / CSV)</button>
         </div>
       ` : `
-      <div class="chart-bars">
-        ${series.map(s => {
-          const lbl = MONTHS_SHORT[parseMonthKey(s.mk).month];
-          if (isFiltered) {
-            const h = Math.round((s.val / maxVal) * 100);
+      <div class="chart-scroll" id="chart-scroll">
+        <div class="chart-bars ${isWideChart ? 'wide' : ''}">
+          ${series.map(s => {
+            const lbl = MONTHS_SHORT[parseMonthKey(s.mk).month];
+            if (isFiltered) {
+              const h = s.val > 0 ? Math.max(4, Math.round((s.val / maxVal) * 100)) : 2;
+              const shortV = state.privacyMode ? '••' : (s.val >= 1000 ? `${(s.val / 1000).toFixed(1)}k` : (s.val > 0 ? Math.round(s.val) : ''));
+              return `
+                <button type="button" class="chart-col ${s.mk === ui.currentMonth ? 'selected' : ''}" data-pick-month="${s.mk}">
+                  <span class="chart-val-top">${shortV}</span>
+                  <div class="chart-stack"><div class="chart-bar filtered" style="height:${h}%; background:${barColor}"></div></div>
+                  <span class="chart-lbl">${lbl}</span>
+                </button>
+              `;
+            }
+            const incH = s.income > 0 ? Math.max(4, Math.round((s.income / maxVal) * 100)) : 2;
+            const expH = s.expense > 0 ? Math.max(4, Math.round((s.expense / maxVal) * 100)) : 2;
+            const savH = s.savings > 0 ? Math.max(4, Math.round((s.savings / maxVal) * 100)) : 2;
             return `
-              <button class="chart-col ${s.mk === ui.currentMonth ? 'selected' : ''}" data-pick-month="${s.mk}">
-                <div class="chart-stack"><div class="chart-bar filtered" style="height:${h}%; background:${barColor}"></div></div>
+              <button type="button" class="chart-col ${s.mk === ui.currentMonth ? 'selected' : ''}" data-pick-month="${s.mk}">
+                <div class="chart-stack">
+                  <div class="chart-bar income" style="height:${incH}%"></div>
+                  <div class="chart-bar expense" style="height:${expH}%"></div>
+                  <div class="chart-bar savings" style="height:${savH}%"></div>
+                </div>
                 <span class="chart-lbl">${lbl}</span>
               </button>
             `;
-          }
-          const incH = Math.round((s.income / maxVal) * 100);
-          const expH = Math.round((s.expense / maxVal) * 100);
-          const savH = Math.round((s.savings / maxVal) * 100);
-          return `
-            <button class="chart-col ${s.mk === ui.currentMonth ? 'selected' : ''}" data-pick-month="${s.mk}">
-              <div class="chart-stack">
-                <div class="chart-bar income" style="height:${incH}%"></div>
-                <div class="chart-bar expense" style="height:${expH}%"></div>
-                <div class="chart-bar savings" style="height:${savH}%"></div>
-              </div>
-              <span class="chart-lbl">${lbl}</span>
-            </button>
-          `;
-        }).join('')}
+          }).join('')}
+        </div>
       </div>
+      ${isWideChart ? `<div style="text-align:center; font-size:10.5px; color:var(--text-tertiary); margin-top:2px">← Desliza para ver los ${months.length} meses · toca un mes para revisarlo →</div>` : ''}
       ${isFiltered ? `
         <div class="kpi-strip">
           <div class="kpi-box"><span class="kpi-label">Total</span><span class="kpi-val">${formatMoney(totalFiltered)}</span></div>
@@ -2562,6 +2571,11 @@ function renderHistory() {
           <div class="kpi-box"><span class="kpi-label">Mes más alto</span><span class="kpi-val">${formatMoney(peakFiltered)}</span></div>
         </div>
       ` : `
+        <div class="month-detail-strip">
+          <div class="md-box"><span class="md-lbl">Ing. ${MONTHS_SHORT[parseMonthKey(ui.currentMonth).month]}</span><span class="md-val inc">${formatMoney(selectedMonthTotals.income)}</span></div>
+          <div class="md-box"><span class="md-lbl">Gastos</span><span class="md-val">${formatMoney(selectedMonthTotals.expense)}</span></div>
+          <div class="md-box"><span class="md-lbl">Ahorro/Inv.</span><span class="md-val sav">${formatMoney(selectedMonthTotals.savings)}</span></div>
+        </div>
         <div class="hero-legend" style="justify-content:center; color:var(--text-secondary)">
           <span><i class="dot" style="background:#34D399"></i>Ingresos</span>
           <span><i class="dot" style="background:#0A84FF"></i>Gastos</span>
@@ -2575,6 +2589,14 @@ function renderHistory() {
       <div class="section-head"><span class="section-title">Movimientos filtrados</span></div>
       <div class="glass-card compact">
         ${filteredTxs.length ? `<div class="tx-list">${filteredTxs.map(t => renderTxRow(t, false)).join('')}</div>` : `<div class="empty-state" style="padding:14px"><p>Sin movimientos con este filtro.</p></div>`}
+      </div>
+    ` : selectedMonthTxs.length ? `
+      <div class="section-head">
+        <span class="section-title">Movimientos de ${formatMonthLong(ui.currentMonth)}</span>
+        <span class="pill-tag" style="background:var(--fill); color:var(--text-secondary)">${selectedMonthTxs.length}</span>
+      </div>
+      <div class="glass-card compact">
+        <div class="tx-list">${selectedMonthTxs.map(t => renderTxRow(t, false)).join('')}</div>
       </div>
     ` : ''}
 
@@ -2620,7 +2642,7 @@ function renderHistory() {
         <div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('settings', 18)}</div>
         <div class="cat-meta">
           <div class="cat-name">Ajustes y datos</div>
-          <div class="cat-count">Tus datos se guardan en este dispositivo · v18</div>
+          <div class="cat-count">Tus datos se guardan en este dispositivo · v19</div>
         </div>
         <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
       </button>
@@ -2752,8 +2774,24 @@ function renderHistory() {
   el.querySelectorAll('.tx-row').forEach(r => r.addEventListener('click', () => openEditTxSheet(r.dataset.txId)));
   bindSwipeHandlers(el);
   el.querySelectorAll('.chart-col').forEach(btn => {
-    btn.addEventListener('click', () => { ui.currentMonth = btn.dataset.pickMonth; renderHeader(); renderHistory(); });
+    btn.addEventListener('click', () => {
+      ui.currentMonth = btn.dataset.pickMonth;
+      state.uiLastMonth = ui.currentMonth;
+      saveState();
+      renderHeader();
+      renderHistory();
+    });
   });
+  // Mantener visible el mes seleccionado dentro del scroll horizontal del gráfico
+  const chScroll = document.getElementById('chart-scroll');
+  if (chScroll && isWideChart) {
+    const selCol = chScroll.querySelector('.chart-col.selected');
+    if (selCol) {
+      requestAnimationFrame(() => {
+        chScroll.scrollLeft = Math.max(0, selCol.offsetLeft - chScroll.clientWidth / 2 + selCol.clientWidth / 2);
+      });
+    }
+  }
   el.querySelectorAll('[data-edit-habit]').forEach(btn => {
     btn.addEventListener('click', () => {
       const h = habits.find(x => x.key === btn.dataset.editHabit);
