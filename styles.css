@@ -2377,6 +2377,41 @@ button:active {
   flex-shrink: 0;
 }
 
+/* Paired Comparison Bars (Apartados) */
+.cmp-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cmp-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cmp-bar-lbl {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--text-tertiary);
+  width: 30px;
+  flex-shrink: 0;
+}
+
+.cat-bar-track {
+  flex: 1;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--fill);
+  overflow: hidden;
+}
+
+.cat-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.35s var(--ease);
+}
+
 /* ===========================================================
    FILTER BUBBLES (EVOLUCIÓN CON FILTROS)
    =========================================================== */
