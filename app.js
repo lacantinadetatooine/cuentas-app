@@ -2000,7 +2000,7 @@ function renderHistory() {
         <div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('settings', 18)}</div>
         <div class="cat-meta">
           <div class="cat-name">Ajustes y datos</div>
-          <div class="cat-count">Tus datos se guardan en este dispositivo</div>
+          <div class="cat-count">Tus datos se guardan en este dispositivo · v13</div>
         </div>
         <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
       </button>
@@ -2489,7 +2489,18 @@ function init() {
   document.getElementById('import-file-input').addEventListener('change', handleImportFile);
 
   if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) {
+    let swRefreshed = false;
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+      .then((reg) => reg.update())
+      .catch(() => {});
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!swRefreshed) {
+        swRefreshed = true;
+        window.location.reload();
+      }
+    });
+  }
 
   // Restaurar la última pestaña visitada (para no volver siempre a Inicio al refrescar)
   const startTab = ui.activeTab || 'home';
