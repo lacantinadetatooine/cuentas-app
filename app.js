@@ -278,6 +278,17 @@ let ui = {
     months: 6, // 3 | 6 | 12 | 'ytd'
     query: ''
   },
+  catFilters: {
+    mode: 'month', // 'month' | 'year' | '3m' | '6m' | '12m' | 'range' | 'compare'
+    year: new Date().getFullYear(),
+    fromMonth: '',
+    toMonth: '',
+    cmpA: '',
+    cmpB: '',
+    type: 'all', // 'all' | 'expense' | 'savings' | 'income'
+    categoryIds: [], // multi-selección
+    query: ''
+  },
   addForm: {
     type: 'expense',
     categoryId: 'casa',
@@ -1439,76 +1450,291 @@ function addHabitTransaction(habit) {
 }
 
 // ==========================================================
-// VIEW 2: APARTADOS (Expandable Glass Cards)
+// VIEW 2: APARTADOS (Expandable Glass Cards + Filtros libres)
 // ==========================================================
+function getCatFilterMonthRange(cf) {
+  if (cf.mode === 'year') {
+    const y = Number(cf.year) || new Date().getFullYear();
+    return { label: `Año ${y}`, set: new Set(Array.from({ length: 12 }, (_, i) => `${y}-${pad2(i + 1)}`)) };
+  }
+  if (cf.mode === '3m' || cf.mode === '6m' || cf.mode === '12m') {
+    const n = parseInt(cf.mode, 10);
+    const arr = [];
+    for (let i = -(n - 1); i <= 0; i++) arr.push(shiftMonthKey(ui.currentMonth, i));
+    return { label: `Últ. ${n}m`, set: new Set(arr) };
+  }
+  if (cf.mode === 'range' && cf.fromMonth && cf.toMonth) {
+    const a = cf.fromMonth <= cf.toMonth ? cf.fromMonth : cf.toMonth;
+    const b = cf.fromMonth <= cf.toMonth ? cf.toMonth : cf.fromMonth;
+    const arr = [];
+    let cur = a, guard = 0;
+    while (cur <= b && guard++ < 60) {
+      arr.push(cur);
+      cur = shiftMonthKey(cur, 1);
+    }
+    return { label: `${formatMonthShort(a)} → ${formatMonthShort(b)}`, set: new Set(arr) };
+  }
+  return { label: formatMonthShort(ui.currentMonth), set: new Set([ui.currentMonth]) };
+}
+
 function renderCategories() {
   const el = document.getElementById('view-categories');
-  const prevMonth = shiftMonthKey(ui.currentMonth, -1);
-  const currentTxs = getMonthTx(ui.currentMonth);
-  const prevTxs = getMonthTx(prevMonth);
+  const cf = ui.catFilters;
+  const isCompare = cf.mode === 'compare';
+  if (isCompare) {
+    if (!cf.cmpA) cf.cmpA = ui.currentMonth;
+    if (!cf.cmpB) cf.cmpB = shiftMonthKey(ui.currentMonth, -1);
+  }
+  const rangeInfo = getCatFilterMonthRange(cf);
+  const qNorm = stripAccents((cf.query || '').trim());
+  const qTokens = qNorm ? qNorm.split(/\s+/).filter(Boolean) : [];
+  const selIds = Array.isArray(cf.categoryIds) ? cf.categoryIds : [];
 
-  const groups = [
+  const matchesQuery = (t) => {
+    if (!qTokens.length) return true;
+    const cat = getCat(t.categoryId);
+    const goal = t.goalId ? getGoal(t.goalId) : null;
+    const hay = stripAccents(`${t.subconcept || ''} ${t.note || ''} ${cat.name} ${goal ? goal.name : ''} ${t.amount}`);
+    return qTokens.every(tok => hay.includes(tok));
+  };
+
+  const primaryTxs = isCompare
+    ? getMonthTx(cf.cmpA).filter(matchesQuery)
+    : state.transactions.filter(t => rangeInfo.set.has(getTxMonth(t)) && matchesQuery(t))
+        .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const secondaryTxs = isCompare
+    ? getMonthTx(cf.cmpB).filter(matchesQuery)
+    : getMonthTx(shiftMonthKey(ui.currentMonth, -1)).filter(matchesQuery);
+
+  const isFiltered = cf.mode !== 'month' || cf.type !== 'all' || selIds.length > 0 || qTokens.length > 0;
+  const typeLabels = { all: 'Todo', expense: 'Gastos', savings: 'Ahorro / Inv.', income: 'Ingresos' };
+  const catBtnLabel = selIds.length === 0 ? 'Categorías' : (selIds.length === 1 ? getCat(selIds[0]).name : `${selIds.length} cats.`);
+  const periodBtnLabel = isCompare
+    ? `${formatMonthShort(cf.cmpA)} vs ${formatMonthShort(cf.cmpB)}`
+    : rangeInfo.label;
+
+  const allGroups = [
     { title: 'Casa y gastos', type: 'expense' },
     { title: 'Ahorro e inversiones', type: 'savings' },
     { title: 'Ingresos', type: 'income' }
   ];
+  const visibleGroups = cf.type === 'all' ? allGroups : allGroups.filter(g => g.type === cf.type);
 
-  el.innerHTML = groups.map(g => {
-    const cats = getCatsByType(g.type);
-    return `
-      <div class="section-head"><span class="section-title">${g.title}</span></div>
-      <div class="cat-stack">
-        ${cats.map(cat => {
-          const catTxs = currentTxs.filter(t => t.categoryId === cat.id);
-          const total = catTxs.reduce((s, t) => s + Number(t.amount), 0);
-          const prevTotal = prevTxs.filter(t => t.categoryId === cat.id).reduce((s, t) => s + Number(t.amount), 0);
-          const avg = getCategoryAverage(cat.id);
-          const isOpen = ui.openCats.has(cat.id);
+  // Sumatorio global de lo que coincide con los filtros actuales
+  const sumPrimary = primaryTxs.filter(t => (cf.type === 'all' || t.type === cf.type) && (!selIds.length || selIds.includes(t.categoryId)))
+    .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+  const sumSecondary = secondaryTxs.filter(t => (cf.type === 'all' || t.type === cf.type) && (!selIds.length || selIds.includes(t.categoryId)))
+    .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+  const cmpDiff = sumPrimary - sumSecondary;
+  const cmpPct = sumSecondary > 0 ? Math.round((cmpDiff / sumSecondary) * 100) : 0;
 
-          let trendHtml = '<span class="cat-trend flat">—</span>';
-          if (total > 0 && prevTotal > 0) {
-            const pct = Math.round(((total - prevTotal) / prevTotal) * 100);
-            if (Math.abs(pct) < 2) trendHtml = '<span class="cat-trend flat">Igual</span>';
-            else {
-              const up = pct > 0;
-              const cls = cat.type === 'expense' ? (up ? 'up' : 'down') : (up ? 'good' : 'flat');
-              trendHtml = `<span class="cat-trend ${cls}">${up ? '▲' : '▼'} ${Math.abs(pct)}%</span>`;
+  el.innerHTML = `
+    <div class="search-pill">
+      <span style="color:var(--text-tertiary); display:flex">${iconSvg('search', 16, 2.2)}</span>
+      <input type="search" id="cat-search" placeholder="Buscar gasolina, ropa, suscripción…" value="${escapeHtml(cf.query || '')}">
+      ${cf.query ? `<button type="button" class="search-clear" id="cat-search-clear">×</button>` : ''}
+    </div>
+
+    <div class="filter-bar">
+      <button type="button" class="filter-pill ${cf.mode !== 'month' ? 'active' : ''}" id="cat-flt-period">${iconSvg('calendar', 13, 2.3)} ${escapeHtml(periodBtnLabel)}</button>
+      <button type="button" class="filter-pill ${cf.type !== 'all' ? 'active' : ''}" id="cat-flt-type">${iconSvg('filter', 13, 2.3)} ${typeLabels[cf.type]}</button>
+      <button type="button" class="filter-pill ${selIds.length ? 'active' : ''}" id="cat-flt-cats">${escapeHtml(catBtnLabel)}</button>
+      ${isFiltered ? `<button type="button" class="filter-pill" id="cat-flt-reset" style="color:var(--red)">Limpiar</button>` : ''}
+    </div>
+
+    ${isFiltered ? `
+      <div class="sum-banner">
+        <div>
+          <span class="sum-banner-label">${isCompare ? `${formatMonthShort(cf.cmpA)} vs ${formatMonthShort(cf.cmpB)}` : `Total · ${escapeHtml(periodBtnLabel)}`}</span>
+          <div style="font-size:11.5px; opacity:0.86">${isCompare ? `${formatMonthShort(cf.cmpB)}: ${formatMoney(sumSecondary)} (${cmpDiff >= 0 ? '+' : '−'}${formatMoney(Math.abs(cmpDiff))}${sumSecondary > 0 ? ` · ${cmpDiff >= 0 ? '+' : ''}${cmpPct}%` : ''})` : `${selIds.length ? selIds.map(id => getCat(id).name).join(' + ') : typeLabels[cf.type]}${qTokens.length ? ` · "${cf.query.trim()}"` : ''}`}</div>
+        </div>
+        <span class="sum-banner-val">${formatMoney(sumPrimary)}</span>
+      </div>
+    ` : ''}
+
+    ${visibleGroups.map(g => {
+      let cats = getCatsByType(g.type);
+      if (selIds.length) cats = cats.filter(c => selIds.includes(c.id));
+      if (!cats.length) return '';
+      return `
+        <div class="section-head"><span class="section-title">${g.title}</span></div>
+        <div class="cat-stack">
+          ${cats.map(cat => {
+            const catTxs = primaryTxs.filter(t => t.categoryId === cat.id);
+            const total = catTxs.reduce((s, t) => s + Number(t.amount), 0);
+            const prevTxsCat = secondaryTxs.filter(t => t.categoryId === cat.id);
+            const prevTotal = prevTxsCat.reduce((s, t) => s + Number(t.amount), 0);
+            const avg = getCategoryAverage(cat.id);
+            const isOpen = ui.openCats.has(cat.id) || (qTokens.length > 0 && catTxs.length > 0);
+
+            let trendHtml = '<span class="cat-trend flat">—</span>';
+            if (isCompare) {
+              const d = total - prevTotal;
+              const p = prevTotal > 0 ? Math.round((d / prevTotal) * 100) : 0;
+              const cls = Math.abs(d) < 0.01 ? 'flat' : (cat.type === 'expense' ? (d > 0 ? 'up' : 'down') : (d > 0 ? 'good' : 'flat'));
+              trendHtml = `<span class="cat-trend ${cls}">vs ${formatMoney(prevTotal)}${prevTotal > 0 ? ` (${d > 0 ? '+' : ''}${p}%)` : ''}</span>`;
+            } else if (cf.mode === 'month') {
+              if (total > 0 && prevTotal > 0) {
+                const pct = Math.round(((total - prevTotal) / prevTotal) * 100);
+                if (Math.abs(pct) < 2) trendHtml = '<span class="cat-trend flat">Igual</span>';
+                else {
+                  const up = pct > 0;
+                  const cls = cat.type === 'expense' ? (up ? 'up' : 'down') : (up ? 'good' : 'flat');
+                  trendHtml = `<span class="cat-trend ${cls}">${up ? '▲' : '▼'} ${Math.abs(pct)}%</span>`;
+                }
+              } else if (total > 0) {
+                trendHtml = `<span class="cat-trend flat">${catTxs.length} mov.</span>`;
+              }
+            } else if (total > 0) {
+              trendHtml = `<span class="cat-trend flat">${catTxs.length} mov.</span>`;
             }
-          } else if (total > 0) {
-            trendHtml = `<span class="cat-trend flat">${catTxs.length} mov.</span>`;
-          }
 
-          return `
-            <div class="cat-card ${isOpen ? 'open' : ''}" data-cat-id="${cat.id}">
-              <button class="cat-head" aria-expanded="${isOpen}">
-                ${renderIconBox(cat)}
-                <div class="cat-meta">
-                  <div class="cat-name">${escapeHtml(cat.name)}</div>
-                  <div class="cat-count">${catTxs.length ? `${catTxs.length} movimiento${catTxs.length > 1 ? 's' : ''}` : 'Sin movimientos'}</div>
-                </div>
-                <div class="cat-right">
-                  <div class="cat-total-col">
-                    <div class="cat-total">${formatMoney(total)}</div>
-                    ${trendHtml}
+            return `
+              <div class="cat-card ${isOpen ? 'open' : ''}" data-cat-id="${cat.id}">
+                <button type="button" class="cat-head" aria-expanded="${isOpen}">
+                  ${renderIconBox(cat)}
+                  <div class="cat-meta">
+                    <div class="cat-name">${escapeHtml(cat.name)}</div>
+                    <div class="cat-count">${isCompare ? `${formatMonthShort(cf.cmpA)} (${catTxs.length}) · ${formatMonthShort(cf.cmpB)} (${prevTxsCat.length})` : (catTxs.length ? `${catTxs.length} movimiento${catTxs.length > 1 ? 's' : ''}` : 'Sin movimientos')}</div>
                   </div>
-                  <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
-                </div>
-              </button>
-              <div class="cat-body-wrap">
-                <div class="cat-body-inner">
-                  <div class="cat-body">
-                    ${avg > 0 ? `<div class="insight-pill"><span>Media mensual aprendida</span><strong>${formatMoney(Math.round(avg))}</strong></div>` : ''}
-                    ${catTxs.length ? `<div class="tx-list">${catTxs.map(t => renderTxRow(t, true)).join('')}</div>` : `<p style="font-size:13px; color:var(--text-tertiary)">Nada apuntado aquí este mes.</p>`}
-                    <button class="bubble-inline-btn" data-quick-cat="${cat.id}">${iconSvg('plus', 14, 2.6)} Añadir en ${escapeHtml(cat.name)}</button>
+                  <div class="cat-right">
+                    <div class="cat-total-col">
+                      <div class="cat-total">${formatMoney(total)}</div>
+                      ${trendHtml}
+                    </div>
+                    <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
+                  </div>
+                </button>
+                <div class="cat-body-wrap">
+                  <div class="cat-body-inner">
+                    <div class="cat-body">
+                      ${avg > 0 ? `<div class="insight-pill"><span>Media mensual histórica</span><strong>${formatMoney(Math.round(avg))}</strong></div>` : ''}
+                      ${isCompare ? `
+                        <div class="insight-pill">
+                          <span>${formatMonthShort(cf.cmpA)}: <strong>${formatMoney(total)}</strong></span>
+                          <span>${formatMonthShort(cf.cmpB)}: <strong>${formatMoney(prevTotal)}</strong></span>
+                        </div>
+                      ` : ''}
+                      ${catTxs.length ? `<div class="tx-list">${catTxs.map(t => renderTxRow(t, true)).join('')}</div>` : `<p style="font-size:13px; color:var(--text-tertiary)">Sin movimientos con este filtro.</p>`}
+                      <button type="button" class="bubble-inline-btn" data-quick-cat="${cat.id}">${iconSvg('plus', 14, 2.6)} Añadir en ${escapeHtml(cat.name)}</button>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
-          `;
-        }).join('')}
-      </div>
-    `;
-  }).join('');
+            `;
+          }).join('')}
+        </div>
+      `;
+    }).join('')}
+  `;
+
+  // Search binding
+  const sInp = document.getElementById('cat-search');
+  if (sInp) {
+    sInp.addEventListener('input', (e) => {
+      const pos = e.target.selectionStart;
+      cf.query = e.target.value;
+      renderCategories();
+      const again = document.getElementById('cat-search');
+      if (again) { again.focus(); try { again.setSelectionRange(pos, pos); } catch {} }
+    });
+  }
+  const sClr = document.getElementById('cat-search-clear');
+  if (sClr) sClr.addEventListener('click', () => { cf.query = ''; renderCategories(); });
+
+  // Period bubble picker (incluye Rango personalizado y Comparar 2 meses)
+  document.getElementById('cat-flt-period').addEventListener('click', () => {
+    const yr = new Date().getFullYear();
+    openBubblePicker({
+      title: '¿Qué periodo quieres ver?',
+      selected: cf.mode === 'year' ? `year:${cf.year}` : cf.mode,
+      options: [
+        { value: 'month', label: `Mes actual (${formatMonthShort(ui.currentMonth)})`, sub: 'Igual que el selector de arriba' },
+        { value: 'compare', label: 'Comparar 2 meses', sub: 'Elige Mes 1 vs Mes 2 con diferencia %' },
+        { value: 'range', label: 'Rango personalizado', sub: 'De un mes concreto a otro' },
+        { value: `year:${yr}`, label: `Todo el año ${yr}`, sub: 'Los 12 meses sumados' },
+        { value: `year:${yr + 1}`, label: `Todo el año ${yr + 1}`, sub: 'Incluye nómina de dic anterior' },
+        { value: '3m', label: 'Últimos 3 meses' },
+        { value: '6m', label: 'Últimos 6 meses' },
+        { value: '12m', label: 'Últimos 12 meses' }
+      ],
+      onSelect: (v) => {
+        if (v === 'compare') {
+          cf.mode = 'compare';
+          openCompareOrRangeSheet('compare');
+        } else if (v === 'range') {
+          cf.mode = 'range';
+          openCompareOrRangeSheet('range');
+        } else if (v.startsWith('year:')) {
+          cf.mode = 'year';
+          cf.year = Number(v.split(':')[1]);
+          renderCategories();
+        } else {
+          cf.mode = v;
+          renderCategories();
+        }
+      }
+    });
+  });
+
+  document.getElementById('cat-flt-type').addEventListener('click', () => {
+    openBubblePicker({
+      title: 'Filtrar tipo', selected: cf.type, chips: true,
+      options: [
+        { value: 'all', label: 'Todo' },
+        { value: 'expense', label: 'Gastos' },
+        { value: 'savings', label: 'Ahorro / Inv.' },
+        { value: 'income', label: 'Ingresos' }
+      ],
+      onSelect: (v) => { cf.type = v; cf.categoryIds = []; renderCategories(); }
+    });
+  });
+
+  document.getElementById('cat-flt-cats').addEventListener('click', () => {
+    const opts = cf.type === 'all' ? state.categories : getCatsByType(cf.type);
+    const picked = new Set(Array.isArray(cf.categoryIds) ? cf.categoryIds : []);
+    const drawPick = () => {
+      openSheet('Filtrar apartados', `
+        <div class="imp-summary">
+          <span>Elige uno o varios (ej. Suscripciones + Transporte)</span>
+          <button type="button" class="section-link" id="cf2-clear">Todos</button>
+        </div>
+        <div class="imp-list">
+          ${opts.map(c => {
+            const on = picked.has(c.id);
+            return `
+              <button type="button" class="imp-row" data-cf2-id="${c.id}" style="width:100%; text-align:left">
+                <div class="imp-check ${on ? 'on' : ''}">${iconSvg('check', 12, 3)}</div>
+                ${renderIconBox(c, 'sm')}
+                <div class="imp-info"><div class="imp-title">${escapeHtml(c.name)}</div></div>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      `, (body) => {
+        body.querySelector('#cf2-clear').addEventListener('click', () => { picked.clear(); drawPick(); });
+        body.querySelectorAll('[data-cf2-id]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const id = btn.dataset.cf2Id;
+            if (picked.has(id)) picked.delete(id);
+            else picked.add(id);
+            drawPick();
+          });
+        });
+      }, () => {
+        cf.categoryIds = [...picked];
+        renderCategories();
+        return true;
+      });
+    };
+    drawPick();
+  });
+
+  const rst = document.getElementById('cat-flt-reset');
+  if (rst) rst.addEventListener('click', () => {
+    cf.mode = 'month'; cf.type = 'all'; cf.categoryIds = []; cf.query = '';
+    renderCategories();
+  });
 
   el.querySelectorAll('.cat-head').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -1541,6 +1767,34 @@ function renderCategories() {
       ui.addForm.date = `${ui.currentMonth}-${pad2(Math.min(new Date().getDate(), 28))}`;
       switchTab('add');
     });
+  });
+}
+
+function openCompareOrRangeSheet(kind) {
+  const cf = ui.catFilters;
+  const isCmp = kind === 'compare';
+  let m1 = isCmp ? (cf.cmpA || ui.currentMonth) : (cf.fromMonth || shiftMonthKey(ui.currentMonth, -3));
+  let m2 = isCmp ? (cf.cmpB || shiftMonthKey(ui.currentMonth, -1)) : (cf.toMonth || ui.currentMonth);
+
+  openSheet(isCmp ? 'Comparar 2 meses' : 'Rango de meses', `
+    <div class="bubble-grid">
+      <div class="bubble-trigger">
+        <span class="bt-caption">${isCmp ? 'Mes 1' : 'Desde'}</span>
+        <input type="month" id="cr-m1" class="bt-input" style="color:var(--accent); font-weight:650" value="${escapeHtml(m1)}">
+      </div>
+      <div class="bubble-trigger">
+        <span class="bt-caption">${isCmp ? 'Mes 2' : 'Hasta'}</span>
+        <input type="month" id="cr-m2" class="bt-input" style="color:var(--accent); font-weight:650" value="${escapeHtml(m2)}">
+      </div>
+    </div>
+    <p style="font-size:12px; color:var(--text-tertiary); text-align:center">Pulsa <strong>Listo</strong> arriba para aplicar el filtro.</p>
+  `, null, () => {
+    const v1 = (document.getElementById('cr-m1') || {}).value || m1;
+    const v2 = (document.getElementById('cr-m2') || {}).value || m2;
+    if (isCmp) { cf.cmpA = v1; cf.cmpB = v2; }
+    else { cf.fromMonth = v1; cf.toMonth = v2; }
+    renderCategories();
+    return true;
   });
 }
 
@@ -3672,7 +3926,7 @@ function renderHistory() {
         <div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('settings', 18)}</div>
         <div class="cat-meta">
           <div class="cat-name">Ajustes y datos</div>
-          <div class="cat-count">Tus datos se guardan en este dispositivo · v27</div>
+          <div class="cat-count">Tus datos se guardan en este dispositivo · v28</div>
         </div>
         <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
       </button>
