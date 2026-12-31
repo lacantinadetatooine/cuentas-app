@@ -182,6 +182,7 @@ function formatMonthShort(key) {
   return `${MONTHS_SHORT[month]} ${year}`;
 }
 function formatMoney(n) {
+  if (state && state.privacyMode) return '•••• €';
   const val = Number(n) || 0;
   return `${val.toLocaleString('es-ES', {
     minimumFractionDigits: val % 1 === 0 ? 0 : 2,
@@ -242,6 +243,7 @@ let state = {
   uiLastTab: 'home',
   uiGoalsMode: 'goals', // 'goals' | 'invest'
   uiLastMonth: '',
+  privacyMode: false,
   cleanedDemoV10: false,
   sdccAddedV10: false,
   lastUsed: { type: 'expense', categoryId: 'casa', subconcept: 'Aporte mensual' },
@@ -259,6 +261,7 @@ let ui = {
   filters: {
     type: 'all', // 'all' | 'expense' | 'savings' | 'income'
     categoryId: 'all',
+    categoryIds: [], // multi-selección (ej. Nómina + Nómina extra)
     months: 6, // 3 | 6 | 12 | 'ytd'
     query: ''
   },
@@ -802,6 +805,17 @@ const TAB_META = {
   history: { title: 'Evolución', kicker: 'Filtros y análisis' }
 };
 
+function updatePrivacyIcon() {
+  const btn = document.getElementById('privacy-toggle');
+  const svg = document.getElementById('eye-icon-svg');
+  if (!btn || !svg) return;
+  const hidden = !!state.privacyMode;
+  btn.classList.toggle('active', hidden);
+  svg.innerHTML = hidden
+    ? '<path d="M9.9 4.2A10.9 10.9 0 0 1 12 4c6.5 0 10 8 10 8a18.5 18.5 0 0 1-2.2 3.2"/><path d="M6.6 6.6A18.3 18.3 0 0 0 2 12s3.5 8 10 8a10.4 10.4 0 0 0 5.4-1.6"/><line x1="2" y1="2" x2="22" y2="22"/>'
+    : '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>';
+}
+
 function renderHeader() {
   const meta = TAB_META[ui.activeTab] || TAB_META.home;
   if (ui.activeTab === 'goals' && state.uiGoalsMode === 'invest') {
@@ -812,6 +826,7 @@ function renderHeader() {
     document.getElementById('header-kicker').textContent = meta.kicker;
   }
   document.getElementById('current-month-label').textContent = formatMonthShort(ui.currentMonth);
+  updatePrivacyIcon();
 }
 
 function compressImageFile(file, callback) {
@@ -961,7 +976,10 @@ function renderHome() {
 
     <div class="section-head">
       <span class="section-title">Últimos movimientos</span>
-      ${txs.length ? `<button class="section-link" id="home-see-all">Ver apartados</button>` : ''}
+      <div style="display:flex; gap:12px; align-items:center">
+        <button class="section-link" id="home-quick-search" style="display:inline-flex; align-items:center; gap:4px">${iconSvg('search', 13, 2.5)} Buscar</button>
+        ${txs.length ? `<button class="section-link" id="home-see-all">Apartados</button>` : ''}
+      </div>
     </div>
 
     ${txs.length ? `
@@ -993,6 +1011,11 @@ function renderHome() {
 
   const seeAll = document.getElementById('home-see-all');
   if (seeAll) seeAll.addEventListener('click', () => switchTab('categories'));
+  const qSearch = document.getElementById('home-quick-search');
+  if (qSearch) qSearch.addEventListener('click', () => {
+    switchTab('history');
+    setTimeout(() => { const s = document.getElementById('flt-search'); if (s) s.focus(); }, 80);
+  });
   const seeHabits = document.getElementById('home-see-habits');
   if (seeHabits) seeHabits.addEventListener('click', () => switchTab('history'));
 }
@@ -2416,13 +2439,14 @@ function renderHistory() {
   const monthSet = new Set(months);
   const periodLabel = isYearMode ? `Año ${curYear}` : `${nMonths} meses`;
 
+  const selectedCatIds = Array.isArray(flt.categoryIds) ? flt.categoryIds : [];
   const q = (flt.query || '').trim().toLowerCase();
-  const isFiltered = flt.type !== 'all' || flt.categoryId !== 'all' || !!q;
+  const isFiltered = flt.type !== 'all' || selectedCatIds.length > 0 || !!q;
   const filteredTxs = state.transactions.filter(t => {
     const mk = getTxMonth(t);
     if (!q && !monthSet.has(mk)) return false;
     if (flt.type !== 'all' && t.type !== flt.type) return false;
-    if (flt.categoryId !== 'all' && t.categoryId !== flt.categoryId) return false;
+    if (selectedCatIds.length > 0 && !selectedCatIds.includes(t.categoryId)) return false;
     if (q) {
       const cat = getCat(t.categoryId);
       const goal = t.goalId ? getGoal(t.goalId) : null;
@@ -2447,7 +2471,11 @@ function renderHistory() {
   const peakFiltered = isFiltered ? Math.max(0, ...series.map(s => s.val)) : Math.max(0, ...series.map(s => s.expense));
 
   const typeLabels = { all: 'Todo', expense: 'Gastos', savings: 'Ahorro / Inv.', income: 'Ingresos' };
-  const catLabel = flt.categoryId === 'all' ? 'Todas las categorías' : getCat(flt.categoryId).name;
+  const catLabel = selectedCatIds.length === 0
+    ? 'Categorías'
+    : selectedCatIds.length === 1
+      ? getCat(selectedCatIds[0]).name
+      : `${selectedCatIds.length} categorías`;
   const barColor = flt.type === 'income' ? '#34D399' : flt.type === 'savings' ? '#818CF8' : '#0A84FF';
 
   const habits = computeLearnedHabits(ui.currentMonth);
@@ -2464,14 +2492,24 @@ function renderHistory() {
 
     <div class="filter-bar">
       <button class="filter-pill ${flt.type !== 'all' ? 'active' : ''}" id="flt-type">${iconSvg('filter', 13, 2.4)} ${typeLabels[flt.type]}</button>
-      <button class="filter-pill ${flt.categoryId !== 'all' ? 'active' : ''}" id="flt-cat">${escapeHtml(catLabel)}</button>
+      <button class="filter-pill ${selectedCatIds.length ? 'active' : ''}" id="flt-cat">${escapeHtml(catLabel)}</button>
       <button class="filter-pill" id="flt-months">${periodLabel}</button>
       ${isFiltered ? `<button class="filter-pill" id="flt-reset" style="color:var(--red)">Limpiar</button>` : ''}
     </div>
 
+    ${isFiltered ? `
+      <div class="sum-banner">
+        <div>
+          <span class="sum-banner-label">Sumatorio (${filteredTxs.length} mov. · ${q ? 'todos los meses' : periodLabel})</span>
+          <div style="font-size:11.5px; opacity:0.8">${escapeHtml(selectedCatIds.length ? selectedCatIds.map(id => getCat(id).name).join(' + ') : (q ? `"${q}"` : typeLabels[flt.type]))}</div>
+        </div>
+        <span class="sum-banner-val">${formatMoney(totalFiltered)}</span>
+      </div>
+    ` : ''}
+
     <div class="glass-card">
       <div class="section-head" style="padding:0 0 6px">
-        <span class="section-title">${isFiltered ? `Evolución · ${escapeHtml(catLabel !== 'Todas las categorías' ? catLabel : typeLabels[flt.type])}` : (isYearMode ? `Año ${curYear} (ciclo nómina)` : `Últimos ${nMonths} meses`)}</span>
+        <span class="section-title">${isFiltered ? `Evolución · ${escapeHtml(selectedCatIds.length ? catLabel : typeLabels[flt.type])}` : (isYearMode ? `Año ${curYear} (ciclo nómina)` : `Últimos ${nMonths} meses`)}</span>
         <span class="pill-tag" style="background:var(--fill); color:var(--text-secondary)">${filteredTxs.length} mov.</span>
       </div>
       ${state.transactions.length === 0 ? `
@@ -2572,7 +2610,7 @@ function renderHistory() {
         <div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('settings', 18)}</div>
         <div class="cat-meta">
           <div class="cat-name">Ajustes y datos</div>
-          <div class="cat-count">Tus datos se guardan en este dispositivo · v16</div>
+          <div class="cat-count">Tus datos se guardan en este dispositivo · v17</div>
         </div>
         <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
       </button>
@@ -2640,20 +2678,49 @@ function renderHistory() {
         { value: 'savings', label: 'Ahorro / Inv.' },
         { value: 'income', label: 'Ingresos' }
       ],
-      onSelect: (v) => { flt.type = v; flt.categoryId = 'all'; renderHistory(); }
+      onSelect: (v) => { flt.type = v; flt.categoryIds = []; flt.categoryId = 'all'; renderHistory(); }
     });
   });
 
   document.getElementById('flt-cat').addEventListener('click', () => {
     const opts = flt.type === 'all' ? state.categories : getCatsByType(flt.type);
-    openBubblePicker({
-      title: 'Filtrar por categoría', selected: flt.categoryId,
-      options: [
-        { value: 'all', label: 'Todas las categorías' },
-        ...opts.map(c => ({ value: c.id, label: c.name, iconHtml: renderIconBox(c, 'sm') }))
-      ],
-      onSelect: (v) => { flt.categoryId = v; renderHistory(); }
-    });
+    const picked = new Set(Array.isArray(flt.categoryIds) ? flt.categoryIds : []);
+    const drawCatFilter = () => {
+      openSheet('Filtrar categorías', `
+        <div class="imp-summary">
+          <span>Puedes marcar varias (ej. Nómina + Extra)</span>
+          <button type="button" class="section-link" id="cf-clear">Todas</button>
+        </div>
+        <div class="imp-list">
+          ${opts.map(c => {
+            const on = picked.has(c.id);
+            return `
+              <button type="button" class="imp-row" data-cf-id="${c.id}" style="width:100%; text-align:left">
+                <div class="imp-check ${on ? 'on' : ''}">${iconSvg('check', 12, 3)}</div>
+                ${renderIconBox(c, 'sm')}
+                <div class="imp-info"><div class="imp-title">${escapeHtml(c.name)}</div></div>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      `, (body) => {
+        body.querySelector('#cf-clear').addEventListener('click', () => { picked.clear(); drawCatFilter(); });
+        body.querySelectorAll('[data-cf-id]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const id = btn.dataset.cfId;
+            if (picked.has(id)) picked.delete(id);
+            else picked.add(id);
+            drawCatFilter();
+          });
+        });
+      }, () => {
+        flt.categoryIds = [...picked];
+        flt.categoryId = 'all';
+        renderHistory();
+        return true;
+      });
+    };
+    drawCatFilter();
   });
 
   document.getElementById('flt-months').addEventListener('click', () => {
@@ -2670,7 +2737,7 @@ function renderHistory() {
   });
 
   const resetBtn = document.getElementById('flt-reset');
-  if (resetBtn) resetBtn.addEventListener('click', () => { flt.type = 'all'; flt.categoryId = 'all'; renderHistory(); });
+  if (resetBtn) resetBtn.addEventListener('click', () => { flt.type = 'all'; flt.categoryId = 'all'; flt.categoryIds = []; flt.query = ''; renderHistory(); });
 
   el.querySelectorAll('.tx-row').forEach(r => r.addEventListener('click', () => openEditTxSheet(r.dataset.txId)));
   bindSwipeHandlers(el);
@@ -3535,6 +3602,14 @@ function init() {
     ui.currentMonth = shiftMonthKey(ui.currentMonth, 1);
     state.uiLastMonth = ui.currentMonth; saveState();
     renderHeader(); renderActiveView();
+  });
+
+  document.getElementById('privacy-toggle').addEventListener('click', () => {
+    state.privacyMode = !state.privacyMode;
+    saveState();
+    updatePrivacyIcon();
+    renderActiveView();
+    showToast(state.privacyMode ? 'Importes ocultos' : 'Importes visibles');
   });
 
   document.getElementById('month-picker-btn').addEventListener('click', openMonthPicker);
