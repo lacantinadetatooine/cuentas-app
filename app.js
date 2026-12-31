@@ -1352,8 +1352,25 @@ function saveNewTransaction() {
 }
 
 // ==========================================================
-// VIEW 3B: METAS / OBJETIVOS DE AHORRO SEPARADOS
+// VIEW 3B: METAS / OBJETIVOS DE AHORRO (ANILLOS CIRCULARES)
 // ==========================================================
+function renderProgressRing(pct, color, size = 84, stroke = 8, centerHtml = '') {
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const clamped = Math.max(0, Math.min(100, pct));
+  const offset = c - (clamped / 100) * c;
+  return `
+    <div class="ring-wrap" style="width:${size}px; height:${size}px">
+      <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" class="ring-svg" aria-hidden="true">
+        <circle class="ring-track" cx="${size / 2}" cy="${size / 2}" r="${r}" stroke-width="${stroke}" />
+        <circle class="ring-fill" cx="${size / 2}" cy="${size / 2}" r="${r}" stroke-width="${stroke}"
+          stroke="${color}" stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}" />
+      </svg>
+      <div class="ring-center">${centerHtml}</div>
+    </div>
+  `;
+}
+
 function renderGoals() {
   const el = document.getElementById('view-goals');
   const totalSaved = state.goals.reduce((s, g) => s + getGoalSaved(g.id), 0);
@@ -1362,19 +1379,16 @@ function renderGoals() {
 
   el.innerHTML = `
     <div class="hero-card">
-      <div class="hero-inner">
-        <div class="hero-row">
+      <div class="hero-inner goals-hero-flex">
+        <div class="goals-hero-left">
           <span class="hero-label">Total en tus objetivos</span>
-          <span class="hero-pill pos">${globalPct}% global</span>
+          <div class="hero-amount">${formatMoney(totalSaved)}</div>
+          <div class="hero-legend" style="margin-top:0">
+            <span>Meta: ${formatMoney(totalTarget)}</span>
+            <span>Faltan: ${formatMoney(Math.max(0, totalTarget - totalSaved))}</span>
+          </div>
         </div>
-        <div class="hero-amount">${formatMoney(totalSaved)}</div>
-        <div class="hero-progress">
-          <div class="hero-progress-seg" style="width:${globalPct}%; background:#34D399"></div>
-        </div>
-        <div class="hero-legend">
-          <span>Objetivo conjunto: ${formatMoney(totalTarget)}</span>
-          <span>Faltan: ${formatMoney(Math.max(0, totalTarget - totalSaved))}</span>
-        </div>
+        ${renderProgressRing(globalPct, '#34D399', 94, 9, `<span class="ring-pct-hero">${globalPct}%</span>`)}
       </div>
     </div>
 
@@ -1383,31 +1397,26 @@ function renderGoals() {
       <button class="section-link" id="btn-new-goal">+ Nueva meta</button>
     </div>
 
-    <div class="cat-stack">
+    <div class="goals-grid">
       ${state.goals.map(g => {
         const saved = getGoalSaved(g.id);
         const target = Math.max(1, Number(g.target) || 1);
         const pct = Math.min(100, Math.round((saved / target) * 100));
         const rem = Math.max(0, target - saved);
+        const ringColor = pct >= 100 ? '#34D399' : (g.color || '#0A84FF');
+        const center = `
+          <span style="color:${ringColor}; display:flex">${iconSvg(ICONS[g.icon] ? g.icon : 'target', 22, 2.2)}</span>
+          <span class="goal-ring-pct" style="color:${ringColor}">${pct}%</span>
+        `;
         return `
-          <div class="goal-card" data-goal-id="${g.id}">
-            <div class="goal-top">
-              ${renderIconBox(g)}
-              <div class="goal-info">
-                <div class="goal-name">${escapeHtml(g.name)}</div>
-                <div class="goal-sub">${formatMoney(saved)} de ${formatMoney(target)}</div>
-              </div>
-              <span class="goal-pct ${pct >= 100 ? 'done' : ''}">${pct}%</span>
-            </div>
-            <div class="goal-track">
-              <div class="goal-fill" style="width:${pct}%; background:${g.color || 'var(--accent)'}"></div>
-            </div>
-            <div class="goal-foot">
-              <span class="goal-rem">${rem > 0 ? `Te faltan ${formatMoney(rem)}` : '¡Objetivo cumplido!'}</span>
-              <div style="display:flex; gap:6px">
-                <button class="mini-pill-btn" data-edit-goal="${g.id}" style="background:var(--fill); color:var(--text-secondary)">Editar</button>
-                <button class="mini-pill-btn" data-add-goal="${g.id}">+ Aportar</button>
-              </div>
+          <div class="goal-tile" data-goal-id="${g.id}">
+            ${renderProgressRing(pct, ringColor, 90, 8, center)}
+            <div class="goal-tile-name">${escapeHtml(g.name)}</div>
+            <div class="goal-tile-amounts"><strong>${formatMoney(saved)}</strong> / ${formatMoney(target)}</div>
+            <div class="goal-tile-rem">${rem > 0 ? `Faltan ${formatMoney(rem)}` : '¡Cumplido!'}</div>
+            <div class="goal-tile-actions">
+              <button class="mini-pill-btn" data-edit-goal="${g.id}" style="background:var(--fill); color:var(--text-secondary); padding:6px 10px">Editar</button>
+              <button class="mini-pill-btn" data-add-goal="${g.id}" style="padding:6px 12px">+ €</button>
             </div>
           </div>
         `;
