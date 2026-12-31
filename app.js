@@ -2642,7 +2642,7 @@ function renderHistory() {
         <div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('settings', 18)}</div>
         <div class="cat-meta">
           <div class="cat-name">Ajustes y datos</div>
-          <div class="cat-count">Tus datos se guardan en este dispositivo · v19</div>
+          <div class="cat-count">Tus datos se guardan en este dispositivo · v20</div>
         </div>
         <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
       </button>
@@ -3471,6 +3471,41 @@ function loadTesseract() {
   });
 }
 
+const KNOWN_STOCKS = [
+  { match: ['walt disney', 'disney'], name: 'Walt Disney', ticker: 'DIS', currency: 'USD', kind: 'stock' },
+  { match: ['alphabet', 'google'], name: 'Alphabet (Google)', ticker: 'GOOGL', currency: 'USD', kind: 'stock' },
+  { match: ['apple'], name: 'Apple', ticker: 'AAPL', currency: 'USD', kind: 'stock' },
+  { match: ['microsoft'], name: 'Microsoft', ticker: 'MSFT', currency: 'USD', kind: 'stock' },
+  { match: ['amazon'], name: 'Amazon', ticker: 'AMZN', currency: 'USD', kind: 'stock' },
+  { match: ['nvidia'], name: 'NVIDIA', ticker: 'NVDA', currency: 'USD', kind: 'stock' },
+  { match: ['meta platforms', 'facebook', 'meta'], name: 'Meta', ticker: 'META', currency: 'USD', kind: 'stock' },
+  { match: ['tesla'], name: 'Tesla', ticker: 'TSLA', currency: 'USD', kind: 'stock' },
+  { match: ['netflix'], name: 'Netflix', ticker: 'NFLX', currency: 'USD', kind: 'stock' },
+  { match: ['amd', 'advanced micro'], name: 'AMD', ticker: 'AMD', currency: 'USD', kind: 'stock' },
+  { match: ['palantir'], name: 'Palantir', ticker: 'PLTR', currency: 'USD', kind: 'stock' },
+  { match: ['coca-cola', 'coca cola'], name: 'Coca-Cola', ticker: 'KO', currency: 'USD', kind: 'stock' },
+  { match: ['mcdonald'], name: "McDonald's", ticker: 'MCD', currency: 'USD', kind: 'stock' },
+  { match: ['mastercard'], name: 'Mastercard', ticker: 'MA', currency: 'USD', kind: 'stock' },
+  { match: ['visa'], name: 'Visa', ticker: 'V', currency: 'USD', kind: 'stock' },
+  { match: ['nike'], name: 'Nike', ticker: 'NKE', currency: 'USD', kind: 'stock' },
+  { match: ['sony'], name: 'Sony', ticker: 'SONY', currency: 'USD', kind: 'stock' },
+  { match: ['spotify'], name: 'Spotify', ticker: 'SPOT', currency: 'USD', kind: 'stock' },
+  { match: ['broadcom'], name: 'Broadcom', ticker: 'AVGO', currency: 'USD', kind: 'stock' },
+  { match: ['uber'], name: 'Uber', ticker: 'UBER', currency: 'USD', kind: 'stock' },
+  { match: ['airbnb'], name: 'Airbnb', ticker: 'ABNB', currency: 'USD', kind: 'stock' },
+  { match: ['paypal'], name: 'PayPal', ticker: 'PYPL', currency: 'USD', kind: 'stock' },
+  { match: ['adobe'], name: 'Adobe', ticker: 'ADBE', currency: 'USD', kind: 'stock' },
+  { match: ['berkshire'], name: 'Berkshire Hathaway', ticker: 'BRK-B', currency: 'USD', kind: 'stock' },
+  { match: ['vwce', 'ftse all-world', 'vanguard ftse all'], name: 'Vanguard FTSE All-World', ticker: 'VWCE.DE', currency: 'EUR', kind: 'etf' },
+  { match: ['iwda', 'swda', 'msci world'], name: 'MSCI World ETF', ticker: 'IWDA.AS', currency: 'EUR', kind: 'etf' },
+  { match: ['vuaa', 'cspx', 's&p 500', 'sp500'], name: 'S&P 500 ETF', ticker: 'VUAA.DE', currency: 'EUR', kind: 'etf' },
+  { match: ['inditex'], name: 'Inditex', ticker: 'ITX.MC', currency: 'EUR', kind: 'stock' },
+  { match: ['santander'], name: 'Banco Santander', ticker: 'SAN.MC', currency: 'EUR', kind: 'stock' },
+  { match: ['bbva'], name: 'BBVA', ticker: 'BBVA.MC', currency: 'EUR', kind: 'stock' },
+  { match: ['iberdrola'], name: 'Iberdrola', ticker: 'IBE.MC', currency: 'EUR', kind: 'stock' },
+  { match: ['telefonica'], name: 'Telefónica', ticker: 'TEF.MC', currency: 'EUR', kind: 'stock' }
+];
+
 function parseBrokerOcrText(text) {
   const raw = String(text || '');
   const low = stripAccents(raw);
@@ -3492,40 +3527,122 @@ function parseBrokerOcrText(text) {
   else if (low.includes('interactive brokers') || low.includes('ibkr')) out.platform = 'Interactive Brokers';
   else if (low.includes('revolut')) out.platform = 'Revolut';
 
-  const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-  const numRx = /(\d{1,5}(?:[.,]\d{1,6})?)/;
-
-  for (let i = 0; i < lines.length; i++) {
-    const l = lines[i];
-    const nl = stripAccents(l);
-    const next = lines[i + 1] || '';
-
-    // Títulos / shares
-    if (!out.shares && (nl.includes('acciones') || nl.includes('titulos') || nl.includes('particip') || nl.includes('shares') || nl.includes('cantidad') || nl.includes('quantity'))) {
-      const m = (l + ' ' + next).match(/\b(\d{1,5}(?:[.,]\d{1,6})?)\b/);
-      if (m) out.shares = m[1].replace(',', '.');
-    }
-    // Precio medio
-    if (!out.avgPrice && (nl.includes('precio medio') || nl.includes('promedio') || nl.includes('avg price') || nl.includes('average price') || nl.includes('average cost') || nl.includes('coste medio'))) {
-      const m = (l + ' ' + next).match(/(\d{1,5}(?:[.,]\d{1,4})?)/);
-      if (m) out.avgPrice = String(parseEsNumber(m[1]) || m[1].replace(',', '.'));
-    }
-    // Ticker (palabra en mayúsculas de 2-5 letras típica como AAPL, NVDA, VWCE)
-    if (!out.ticker) {
-      const tm = l.match(/\b([A-Z]{2,5}(?:\.[A-Z]{1,2})?)\b/);
-      if (tm && !['EUR', 'USD', 'GBP', 'ETF', 'BUY', 'SELL', 'CFD', 'ISA', 'TAX', 'AVG', 'MIN', 'MAX', 'NOW', 'DAY'].includes(tm[1])) {
-        out.ticker = tm[1];
-      }
-    }
-    // Precio actual (ej. "182,45 €" o "$214.30" arriba de la pantalla)
-    if (!out.currentPrice && i < 10) {
-      const pm = l.match(/(?:€|\$|EUR|USD)?\s*(\d{1,5}[.,]\d{2})\s*(?:€|\$|EUR|USD)/);
-      if (pm) out.currentPrice = String(parseEsNumber(pm[1]) || pm[1].replace(',', '.'));
+  // 1) Coincidencia directa con diccionario de acciones/ETFs conocidos (Disney, Google, Apple, etc.)
+  for (const st of KNOWN_STOCKS) {
+    if (st.match.some(m => low.includes(m))) {
+      out.name = st.name;
+      out.ticker = st.ticker;
+      out.kind = st.kind;
+      // Si la captura no fuerza explícitamente €, usamos la moneda habitual del activo
+      if (!raw.includes('€')) out.currency = st.currency;
+      break;
     }
   }
 
-  out.name = out.ticker || lines[0]?.slice(0, 28) || 'Nuevo activo';
+  // Limpiar líneas que solo son hora de la barra de estado (ej. "09:39", "9:39", "9,39") o batería
+  const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const isClockLine = (l) => /^\s*\d{1,2}[:.]\d{2}\b/.test(l) && l.length <= 16;
+
+  // Helpers para extraer número decimal limpio de un bloque de texto
+  const extractFirstNum = (s) => {
+    const m = String(s || '').match(/(\d{1,5}(?:[.,]\d{1,6})?)/);
+    if (!m) return '';
+    const v = parseEsNumber(m[1]);
+    return (!isNaN(v) && v > 0) ? String(v) : '';
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (isClockLine(l)) continue;
+    const nl = stripAccents(l);
+    const next = (lines[i + 1] && !isClockLine(lines[i + 1])) ? lines[i + 1] : '';
+    const combined = `${l} ${next}`;
+
+    // Títulos / shares (muy común en Trading 212: "Acciones", "Shares", "Cantidad", "N.º de acciones")
+    if (!out.shares && /(acciones|titulos|particip|shares|cantidad|quantity|tu posicion|your position|n\.?º)/.test(nl)) {
+      // Buscar número que NO sea un símbolo de moneda (ni la hora)
+      const ms = [...combined.matchAll(/(?<![€$])\b(\d{1,5}(?:[.,]\d{1,8})?)\b(?![€$%])/g)];
+      for (const m of ms) {
+        const val = parseEsNumber(m[1]);
+        if (!isNaN(val) && val > 0 && val < 100000 && val !== 212) {
+          out.shares = String(val);
+          break;
+        }
+      }
+    }
+
+    // Precio medio
+    if (!out.avgPrice && /(precio medio|promedio|avg\.?\s*price|average price|average cost|coste medio|precio compra)/.test(nl)) {
+      const m = combined.match(/(?:€|\$|EUR|USD)?\s*(\d{1,5}[.,]\d{1,4})\s*(?:€|\$|EUR|USD)?/);
+      if (m) {
+        const v = parseEsNumber(m[1]);
+        if (!isNaN(v) && v > 0) out.avgPrice = String(v);
+      }
+    }
+
+    // Precio actual (exigimos símbolo de moneda € o $ para NO confundirlo jamás con la hora 9:39!)
+    if (!out.currentPrice && /(?:€|\$)\s*\d{1,5}[.,]\d{2}|\d{1,5}[.,]\d{2}\s*(?:€|\$)/.test(l)) {
+      const pm = l.match(/(?:€|\$)\s*(\d{1,5}[.,]\d{2})|(\d{1,5}[.,]\d{2})\s*(?:€|\$)/);
+      const token = pm ? (pm[1] || pm[2]) : '';
+      const v = parseEsNumber(token);
+      if (!isNaN(v) && v > 0) {
+        out.currentPrice = String(v);
+        if (l.includes('$') && !l.includes('€')) out.currency = 'USD';
+        else if (l.includes('€')) out.currency = 'EUR';
+      }
+    }
+
+    // Ticker fallback (solo si no lo pillamos en KNOWN_STOCKS)
+    if (!out.ticker) {
+      const tm = l.match(/\b([A-Z]{2,5}(?:\.[A-Z]{1,2})?)\b/);
+      const ban = ['EUR', 'USD', 'GBP', 'ETF', 'BUY', 'SELL', 'CFD', 'ISA', 'TAX', 'AVG', 'MIN', 'MAX', 'NOW', 'DAY', 'HOY', 'MES', 'ANO', 'VER', 'MAS', 'MUA', 'INV', 'PIE', 'TOT'];
+      if (tm && !ban.includes(tm[1])) out.ticker = tm[1];
+    }
+  }
+
+  if (!out.name) {
+    out.name = out.ticker || '';
+  }
+  if (!out.currentPrice && out.avgPrice) out.currentPrice = out.avgPrice;
   return out;
+}
+
+function prepareOcrImage(file, callback) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      // Imagen de alta nitidez (1500px + contraste suave) solo para OCR
+      const maxOcr = 1500;
+      let w = img.width, h = img.height;
+      if (w > maxOcr || h > maxOcr) {
+        if (w >= h) { h = Math.round((h * maxOcr) / w); w = maxOcr; }
+        else { w = Math.round((w * maxOcr) / h); h = maxOcr; }
+      }
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const ctx = c.getContext('2d');
+      ctx.filter = 'contrast(1.25) saturate(0)';
+      ctx.drawImage(img, 0, 0, w, h);
+      const ocrUrl = c.toDataURL('image/png');
+
+      // Miniatura comprimida (800px JPEG) para guardar en localStorage
+      const maxThumb = 800;
+      let tw = img.width, th = img.height;
+      if (tw > maxThumb || th > maxThumb) {
+        if (tw >= th) { th = Math.round((th * maxThumb) / tw); tw = maxThumb; }
+        else { tw = Math.round((tw * maxThumb) / th); th = maxThumb; }
+      }
+      const tc = document.createElement('canvas');
+      tc.width = tw; tc.height = th;
+      tc.getContext('2d').drawImage(img, 0, 0, tw, th);
+      const thumbUrl = tc.toDataURL('image/jpeg', 0.62);
+      callback(ocrUrl, thumbUrl);
+    };
+    img.onerror = () => showToast('No se pudo leer la imagen');
+    img.src = String(reader.result);
+  };
+  reader.readAsDataURL(file);
 }
 
 async function handleStockPhotoScan(e) {
@@ -3533,17 +3650,22 @@ async function handleStockPhotoScan(e) {
   e.target.value = '';
   if (!file) return;
 
-  compressImageFile(file, async (photoDataUrl) => {
-    showToast('Leyendo captura (100% en tu móvil)…');
+  showToast('Leyendo captura en alta nitidez…');
+  prepareOcrImage(file, async (ocrUrl, thumbUrl) => {
     try {
       const T = await loadTesseract();
-      const res = await T.recognize(photoDataUrl, 'spa+eng');
+      const res = await T.recognize(ocrUrl, 'spa+eng');
       const parsed = parseBrokerOcrText(res && res.data ? res.data.text : '');
-      parsed.photo = photoDataUrl;
+      parsed.photo = thumbUrl;
       openAssetSheet(null, parsed);
-      showToast('Revisa los datos detectados y pulsa Listo');
+      // Si hemos detectado ticker, pedimos ya precio real de mercado para no depender del OCR
+      if (parsed.ticker) {
+        showToast(`Detectado: ${parsed.name || parsed.ticker} · revisa títulos y PM`);
+      } else {
+        showToast('Captura lista · comprueba los campos');
+      }
     } catch {
-      openAssetSheet(null, { platform: 'Trading 212', photo: photoDataUrl });
+      openAssetSheet(null, { platform: 'Trading 212', photo: thumbUrl });
       showToast('Captura adjuntada · completa los números');
     }
   });
