@@ -4068,7 +4068,7 @@ function renderHistory() {
         <div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('settings', 18)}</div>
         <div class="cat-meta">
           <div class="cat-name">Ajustes y datos</div>
-          <div class="cat-count">Tus datos se guardan en este dispositivo · v29</div>
+          <div class="cat-count">Tus datos se guardan en este dispositivo · v30</div>
         </div>
         <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
       </button>
@@ -4100,6 +4100,10 @@ function renderHistory() {
             <div class="setting-row">
               <div><div class="setting-title">Subir extracto bancario</div><div class="setting-desc">PDF o CSV del año — autocategoriza</div></div>
               <button class="mini-pill-btn" id="btn-import-bank">Subir</button>
+            </div>
+            <div class="setting-row">
+              <div><div class="setting-title">Limpiar traspasos internos</div><div class="setting-desc">Quita movimientos entre cuentas (deja Bizum)</div></div>
+              <button class="mini-pill-btn danger" id="btn-clean-transfers">Revisar</button>
             </div>
             <div class="setting-row">
               <div><div class="setting-title">Limpiar importación</div><div class="setting-desc">Borra solo lo subido (deja tus manuales)</div></div>
@@ -4297,6 +4301,7 @@ function renderHistory() {
   document.getElementById('btn-export-csv').addEventListener('click', exportCsv);
   document.getElementById('btn-import-json').addEventListener('click', () => document.getElementById('import-file-input').click());
   document.getElementById('btn-import-bank').addEventListener('click', () => document.getElementById('import-bank-input').click());
+  document.getElementById('btn-clean-transfers').addEventListener('click', openCleanTransfersSheet);
   document.getElementById('btn-clean-import').addEventListener('click', openCleanImportSheet);
   const emptyImpBank = document.getElementById('btn-empty-import-bank');
   if (emptyImpBank) emptyImpBank.addEventListener('click', () => document.getElementById('import-bank-input').click());
@@ -4630,6 +4635,13 @@ function stripAccents(s) {
   return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 
+function isInternalTransferText(concept) {
+  const norm = stripAccents(concept || '');
+  // Los Bizum SÍ cuentan siempre como ingreso/gasto real
+  if (norm.includes('bizum')) return false;
+  return /(traspaso\s+(desde|a|entre|hacia|de)\s+(otra\s+)?cuenta|traspaso\s+intern|transferencia\s+intern|traspaso\s+propio|traspaso\s+(recibido|emitido)|^traspaso\b|entre\s+mis\s+cuentas)/.test(norm);
+}
+
 function autoCategorizeText(concept, amount) {
   const norm = stripAccents(concept);
   const isPos = Number(amount) > 0;
@@ -4832,10 +4844,12 @@ function parseBankLines(rawText) {
 
     if (!date || isNaN(amount) || amount === 0) continue;
     concept = cleanBankConcept(concept);
+    const isTransfer = isInternalTransferText(concept);
     const guess = autoCategorizeText(concept, amount);
     items.push({
       id: uid(),
-      include: true,
+      include: !isTransfer, // Los traspasos internos vienen desmarcados para que tú los revises
+      isTransfer,
       date,
       subconcept: concept,
       amount: Math.abs(amount),
@@ -4845,6 +4859,73 @@ function parseBankLines(rawText) {
     });
   }
   return items;
+}
+
+function openCleanTransfersSheet() {
+  const candidates = state.transactions.filter(t => isInternalTransferText(`${t.subconcept || ''} ${t.note || ''}`));
+  if (!candidates.length) {
+    showToast('No hay traspasos internos detectados');
+    return;
+  }
+  const selectedIds = new Set(candidates.map(t => t.id));
+
+  const draw = () => {
+    const selList = candidates.filter(t => selectedIds.has(t.id));
+    const totalSel = selList.reduce((s, t) => s + (Number(t.amount) || 0), 0);
+    const doRemove = () => {
+      if (!selectedIds.size) { showToast('No marcaste ninguno'); return true; }
+      const backup = state.transactions.filter(t => selectedIds.has(t.id));
+      state.transactions = state.transactions.filter(t => !selectedIds.has(t.id));
+      saveState();
+      renderActiveView();
+      showToast(`Quitados ${backup.length} traspasos`, 'Deshacer', () => {
+        state.transactions.push(...backup);
+        saveState();
+        renderActiveView();
+      });
+      return true;
+    };
+
+    openSheet(`Traspasos (${selectedIds.size})`, `
+      <div class="imp-summary" style="flex-direction:column; align-items:stretch; gap:4px">
+        <div style="display:flex; justify-content:space-between; gap:8px">
+          <span>Suma ficticia seleccionada: <strong>${formatMoney(totalSel)}</strong></span>
+          <button type="button" class="section-link" id="tr-toggle">${selectedIds.size === candidates.length ? 'Ninguno' : 'Todos'}</button>
+        </div>
+        <span style="font-size:11px; color:var(--text-secondary)">Los Bizum NO se incluyen aquí. Revisa y pulsa <strong>Listo</strong> para quitarlos.</span>
+      </div>
+      <div class="imp-list">
+        ${candidates.map(t => {
+          const on = selectedIds.has(t.id);
+          return `
+            <div class="imp-row ${on ? '' : 'skipped'}">
+              <button type="button" class="imp-check ${on ? 'on' : ''}" data-tr-id="${t.id}">${iconSvg('check', 12, 3)}</button>
+              <div class="imp-info">
+                <div class="imp-title">${escapeHtml(t.subconcept)}</div>
+                <div class="imp-meta"><span>${t.date}</span><span>${escapeHtml(getCat(t.categoryId).name)}</span></div>
+              </div>
+              <div class="tx-amount ${t.type}" style="font-size:13px">${t.type === 'income' ? '+' : '−'}${formatMoney(t.amount)}</div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `, (body) => {
+      body.querySelector('#tr-toggle').addEventListener('click', () => {
+        if (selectedIds.size === candidates.length) selectedIds.clear();
+        else candidates.forEach(t => selectedIds.add(t.id));
+        draw();
+      });
+      body.querySelectorAll('[data-tr-id]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.trId;
+          if (selectedIds.has(id)) selectedIds.delete(id);
+          else selectedIds.add(id);
+          draw();
+        });
+      });
+    }, doRemove);
+  };
+  draw();
 }
 
 function openCleanImportSheet() {
@@ -5251,6 +5332,7 @@ function openImportPreviewSheet(items, fileName) {
                   <button type="button" class="imp-cat-btn" data-imp-cat="${idx}" style="background:${cat.bg}; color:${cat.color}">
                     ${escapeHtml(cat.name)}
                   </button>
+                  ${it.isTransfer ? `<span class="pill-tag" style="background:var(--orange-soft); color:var(--orange)">Traspaso interno</span>` : ''}
                 </div>
               </div>
               <div class="tx-amount ${it.type}" style="font-size:13.5px">${it.type === 'income' ? '+' : '−'}${formatMoney(it.amount)}</div>
