@@ -233,6 +233,7 @@ let state = {
   transactions: [],
   customSubconcepts: {},
   skippedHabits: {}, // { 'YYYY-MM': ['habitKey', ...] }
+  lastSubByCat: {}, // { catId: 'subconcept' }
   lastUsed: { type: 'expense', categoryId: 'casa', subconcept: 'Aporte mensual' },
   isDemoData: false
 };
@@ -260,6 +261,9 @@ let ui = {
   },
   pickerYear: new Date().getFullYear(),
   bubbleOpen: false,
+  bubbleClosing: false,
+  bubbleOpenedAt: 0,
+  bubbleBlockUntil: 0,
   sheetOpen: false,
   sheetOnDone: null,
   toastTimer: null
@@ -544,13 +548,22 @@ function openBubblePicker({ title, options, selected, chips = false, onSelect })
   }).join('');
 
   list.querySelectorAll('.bubble-option').forEach(btn => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (ui.bubbleClosing || Date.now() < ui.bubbleOpenedAt + 140) return;
       const chosen = options[Number(btn.dataset.idx)];
+      ui.bubbleClosing = true;
+      ui.bubbleBlockUntil = Date.now() + 340;
       closeBubblePicker();
-      if (onSelect) onSelect(chosen.value);
+      if (onSelect) {
+        setTimeout(() => onSelect(chosen.value), 35);
+      }
     });
   });
 
+  ui.bubbleClosing = false;
+  ui.bubbleOpenedAt = Date.now();
   backdrop.hidden = false;
   pop.hidden = false;
   requestAnimationFrame(() => {
@@ -566,10 +579,12 @@ function closeBubblePicker() {
   backdrop.classList.remove('open');
   pop.classList.remove('open');
   ui.bubbleOpen = false;
+  ui.bubbleClosing = true;
   setTimeout(() => {
     if (!ui.bubbleOpen) {
       backdrop.hidden = true;
       pop.hidden = true;
+      ui.bubbleClosing = false;
     }
   }, 240);
 }
@@ -1189,7 +1204,8 @@ function renderAdd() {
     });
   });
 
-  document.getElementById('pick-cat').addEventListener('click', () => {
+  document.getElementById('pick-cat').addEventListener('click', (e) => {
+    if (Date.now() < ui.bubbleBlockUntil) { e.preventDefault(); return; }
     openBubblePicker({
       title: 'Elige categoría',
       selected: f.categoryId,
@@ -1201,14 +1217,17 @@ function renderAdd() {
       })),
       onSelect: (val) => {
         f.categoryId = val;
-        f.subconcept = getSubconceptsForCat(val)[0] || '';
+        const catSubs = getSubconceptsForCat(val);
+        const remembered = state.lastSubByCat && state.lastSubByCat[val];
+        f.subconcept = (remembered && catSubs.includes(remembered)) ? remembered : (catSubs[0] || '');
         f.customSub = '';
         renderAdd();
       }
     });
   });
 
-  document.getElementById('pick-sub').addEventListener('click', () => {
+  document.getElementById('pick-sub').addEventListener('click', (e) => {
+    if (Date.now() < ui.bubbleBlockUntil) { e.preventDefault(); return; }
     openBubblePicker({
       title: activeCat.name,
       selected: f.subconcept,
@@ -1219,6 +1238,11 @@ function renderAdd() {
       ],
       onSelect: (val) => {
         f.subconcept = val;
+        if (val !== '__custom__') {
+          if (!state.lastSubByCat) state.lastSubByCat = {};
+          state.lastSubByCat[f.categoryId] = val;
+          saveState();
+        }
         renderAdd();
         if (val === '__custom__') {
           const inp = document.getElementById('add-custom-sub');
@@ -1228,7 +1252,8 @@ function renderAdd() {
     });
   });
 
-  document.getElementById('pick-freq').addEventListener('click', () => {
+  document.getElementById('pick-freq').addEventListener('click', (e) => {
+    if (Date.now() < ui.bubbleBlockUntil) { e.preventDefault(); return; }
     openBubblePicker({
       title: '¿Se repite cada mes?',
       selected: f.recurring ? '1' : '0',
@@ -1245,9 +1270,10 @@ function renderAdd() {
 
   const pickGoalBtn = document.getElementById('pick-goal');
   if (pickGoalBtn) {
-    pickGoalBtn.addEventListener('click', () => {
+    pickGoalBtn.addEventListener('click', (e) => {
+      if (Date.now() < ui.bubbleBlockUntil) { e.preventDefault(); return; }
       openBubblePicker({
-        title: '¿A qué objetivo va?',
+        title: isFromSavingsCat(f.categoryId) ? '¿De qué objetivo se resta?' : '¿A qué objetivo va?',
         selected: f.goalId || '',
         options: [
           { value: '', label: 'Ahorro general', sub: 'Sin objetivo específico' },
@@ -1265,7 +1291,9 @@ function renderAdd() {
 
   const cs = document.getElementById('add-custom-sub');
   if (cs) cs.addEventListener('input', (e) => { f.customSub = e.target.value; });
-  document.getElementById('add-date').addEventListener('change', (e) => { f.date = e.target.value; });
+  const dateInp = document.getElementById('add-date');
+  dateInp.addEventListener('click', (e) => e.stopPropagation());
+  dateInp.addEventListener('change', (e) => { f.date = e.target.value; });
   document.getElementById('add-note').addEventListener('input', (e) => { f.note = e.target.value; });
   document.getElementById('add-save-btn').addEventListener('click', saveNewTransaction);
 }
@@ -1303,6 +1331,8 @@ function saveNewTransaction() {
   };
 
   state.transactions.push(newTx);
+  if (!state.lastSubByCat) state.lastSubByCat = {};
+  state.lastSubByCat[f.categoryId] = subconcept;
   state.lastUsed = { type: f.type, categoryId: f.categoryId, subconcept };
   saveState();
 
@@ -2022,7 +2052,12 @@ function init() {
   });
 
   document.getElementById('month-picker-btn').addEventListener('click', openMonthPicker);
-  document.getElementById('bubble-backdrop').addEventListener('click', closeBubblePicker);
+  document.getElementById('bubble-backdrop').addEventListener('click', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    if (Date.now() < ui.bubbleOpenedAt + 140) return;
+    ui.bubbleBlockUntil = Date.now() + 340;
+    closeBubblePicker();
+  });
   document.getElementById('sheet-backdrop').addEventListener('click', () => closeSheet(false));
   document.getElementById('sheet-close').addEventListener('click', () => closeSheet(true));
   document.getElementById('import-file-input').addEventListener('change', handleImportFile);
