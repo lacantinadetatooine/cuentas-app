@@ -1,0 +1,43 @@
+name: "📈 Actualizar precios bolsa (3x/día)"
+
+on:
+  schedule:
+    # Lunes a Viernes (UTC -> CET aprox +1h):
+    # 1) Apertura mercado europeo (~09:15 CET)
+    - cron: "15 8 * * 1-5"
+    # 2) Mitad de sesión / apertura EEUU (~15:45 CET)
+    - cron: "45 14 * * 1-5"
+    # 3) Cierre final de mercado EEUU (~22:15 CET)
+    - cron: "15 21 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-market-prices:
+    name: "Actualizar cotizaciones (Yahoo Finance)"
+    runs-on: ubuntu-latest
+    steps:
+      - name: "📥 Descargar repositorio"
+        uses: actions/checkout@v4
+
+      - name: "🐍 Preparar Python"
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: "📊 Consultar Yahoo Finance y generar prices.json"
+        run: python scripts/update_prices.py
+
+      - name: "💾 Guardar precios actualizados"
+        run: |
+          if git diff --quiet prices.json 2>/dev/null && [ -z "$(git status --porcelain prices.json)" ]; then
+            echo "Sin cambios en precios."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add prices.json
+          git commit -m "📈 Actualizar precios bolsa ($(date -u '+%Y-%m-%d %H:%M UTC'))"
+          git push
