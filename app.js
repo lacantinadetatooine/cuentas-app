@@ -1912,6 +1912,35 @@ async function fetchYahooQuote(symbol) {
   return null;
 }
 
+async function fetchStaticPricesJson() {
+  try {
+    const resp = await fetch(`./prices.json?t=${Date.now()}`, { cache: 'no-store' });
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    if (!data || !data.quotes) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+function findQuoteInStaticMap(quotesMap, rawSymbol) {
+  if (!quotesMap || !rawSymbol) return null;
+  const clean = String(rawSymbol).trim().toUpperCase();
+  const cands = [];
+  if (YAHOO_SYMBOL_ALIASES[clean]) cands.push(YAHOO_SYMBOL_ALIASES[clean]);
+  cands.push(clean);
+  if (!clean.includes('.')) {
+    for (const suf of ['.DE', '.AS', '.MC', '.MI', '.PA']) cands.push(`${clean}${suf}`);
+  }
+  for (const sym of cands) {
+    if (quotesMap[sym] && quotesMap[sym].price > 0) {
+      return { symbol: sym, ...quotesMap[sym] };
+    }
+  }
+  return null;
+}
+
 async function refreshPortfolioPrices(manual = false) {
   const assets = state.portfolio.assets || [];
   if (!assets.length || ui.refreshingQuotes) {
@@ -1922,29 +1951,41 @@ async function refreshPortfolioPrices(manual = false) {
   if (ui.activeTab === 'goals' && state.uiGoalsMode === 'invest') renderGoals();
 
   let updated = 0;
+  let sourceLabel = '';
   try {
-    // Actualizar cambio EUR/USD si hay algún activo en USD
-    if (assets.some(a => a.currency === 'USD')) {
-      const fx = await fetchYahooQuote('EURUSD=X');
-      if (fx && fx.price > 0) {
-        state.portfolio.eurPerUsd = Number((1 / fx.price).toFixed(4));
-      }
+    // 1) Fuente principal instantánea: prices.json generado por GitHub Actions (3x/día)
+    const staticData = await fetchStaticPricesJson();
+    const quotesMap = staticData ? staticData.quotes : null;
+    if (staticData && staticData.session) {
+      const sMap = { apertura_eu: 'Apertura', mitad_sesion: 'Mitad sesión', cierre_final: 'Cierre' };
+      sourceLabel = sMap[staticData.session] || 'Sync';
+      state.portfolio.lastSession = sourceLabel;
     }
+
+    if (quotesMap && quotesMap['EURUSD=X'] && quotesMap['EURUSD=X'].price > 0) {
+      state.portfolio.eurPerUsd = Number((1 / quotesMap['EURUSD=X'].price).toFixed(4));
+    } else if (assets.some(a => a.currency === 'USD')) {
+      const fx = await fetchYahooQuote('EURUSD=X');
+      if (fx && fx.price > 0) state.portfolio.eurPerUsd = Number((1 / fx.price).toFixed(4));
+    }
+
     for (const a of assets) {
       const lookup = a.ticker || a.name;
       if (!lookup) continue;
-      const q = await fetchYahooQuote(lookup);
+      let q = findQuoteInStaticMap(quotesMap, lookup);
+      if (!q) q = await fetchYahooQuote(lookup);
       if (q && q.price > 0) {
-        if (q.symbol && (!a.ticker || a.ticker.toUpperCase() !== q.symbol) && !a.ticker.includes('.')) {
+        if (q.symbol && (!a.ticker || a.ticker.toUpperCase() !== q.symbol) && (!a.ticker || !a.ticker.includes('.'))) {
           a.ticker = q.symbol;
         }
-        a.currentPrice = Number(q.price.toFixed(4));
-        if (q.ytdPrice > 0) a.ytdPrice = Number(q.ytdPrice.toFixed(4));
-        a.lastPriceAt = new Date().toISOString();
+        a.currentPrice = Number(Number(q.price).toFixed(4));
+        if (q.ytdPrice > 0) a.ytdPrice = Number(Number(q.ytdPrice).toFixed(4));
+        if (q.currency === 'EUR' || q.currency === 'USD') a.currency = q.currency;
+        a.lastPriceAt = (staticData && staticData.updatedAt) || new Date().toISOString();
         updated++;
       }
     }
-    state.portfolio.lastRefresh = new Date().toISOString();
+    state.portfolio.lastRefresh = (staticData && staticData.updatedAt) || new Date().toISOString();
     saveState();
   } finally {
     ui.refreshingQuotes = false;
@@ -1952,7 +1993,7 @@ async function refreshPortfolioPrices(manual = false) {
 
   if (ui.activeTab === 'goals' && state.uiGoalsMode === 'invest') renderGoals();
   if (manual) {
-    showToast(updated > 0 ? `Actualizados ${updated} precio${updated > 1 ? 's' : ''}` : 'No se pudo conectar · puedes editar precios a mano');
+    showToast(updated > 0 ? `${sourceLabel ? sourceLabel + ' · ' : ''}Actualizados ${updated} precio${updated > 1 ? 's' : ''}` : 'No se pudo conectar · puedes editar precios a mano');
   }
 }
 
@@ -2193,7 +2234,7 @@ function renderInvestments(el, switcherHtml) {
           </div>
           <button type="button" class="hero-pill" id="inv-refresh-btn" style="display:inline-flex; align-items:center; gap:5px">
             <span class="${ui.refreshingQuotes ? 'spin' : ''}" style="display:flex">${iconSvg('refresh', 13, 2.4)}</span>
-            <span>${ui.refreshingQuotes ? 'Actualizando…' : formatLastSync(state.portfolio.lastRefresh)}</span>
+            <span>${ui.refreshingQuotes ? 'Actualizando…' : `${state.portfolio.lastSession ? state.portfolio.lastSession + ' · ' : ''}${formatLastSync(state.portfolio.lastRefresh)}`}</span>
           </button>
         </div>
         <div class="hero-legend" style="margin-top:12px">
@@ -2959,7 +3000,7 @@ function renderHistory() {
         <div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('settings', 18)}</div>
         <div class="cat-meta">
           <div class="cat-name">Ajustes y datos</div>
-          <div class="cat-count">Tus datos se guardan en este dispositivo · v22</div>
+          <div class="cat-count">Tus datos se guardan en este dispositivo · v23</div>
         </div>
         <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
       </button>
