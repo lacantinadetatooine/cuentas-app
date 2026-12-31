@@ -153,11 +153,19 @@ const DEFAULT_CATEGORIES = [
 ];
 
 const DEFAULT_GOALS = [
-  { id: 'goal_sdcc', name: 'San Diego Comic Con Málaga', icon: 'star', color: '#EAB308', bg: 'rgba(234, 179, 8, 0.16)', target: 2000, initialSaved: 0 },
   { id: 'goal_piso', name: 'Entrada piso', icon: 'home', color: '#007AFF', bg: 'rgba(0, 122, 255, 0.12)', target: 25000, initialSaved: 0 },
   { id: 'goal_viaje', name: 'Viaje', icon: 'plane', color: '#0891B2', bg: 'var(--teal-soft)', target: 2000, initialSaved: 0 },
   { id: 'goal_obra', name: 'Obra / Reforma', icon: 'wrench', color: '#F97316', bg: 'var(--orange-soft)', target: 6000, initialSaved: 0 }
 ];
+
+// Configuración pública de Supabase (segura en cliente gracias a RLS por user_id)
+const SUPABASE_URL = 'https://etfiyozapjowwxsepgfo.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_koI4XDJrVMpcYUmOaUUumA_UEVogibh';
+let sbClient = null;
+let sbUser = null;
+let sbSyncTimer = null;
+let sbSyncStatus = 'offline'; // 'offline' | 'syncing' | 'synced' | 'error'
+let sbApplyingRemote = false;
 
 function pad2(n) { return String(n).padStart(2, '0'); }
 function getMonthKey(d) { return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`; }
@@ -373,17 +381,6 @@ function loadState() {
         changed = true;
       }
       if (!state.sdccAddedV10) {
-        if (!state.goals.some(g => g.id === 'goal_sdcc' || (g.name || '').toLowerCase().includes('comic con'))) {
-          state.goals.unshift({
-            id: 'goal_sdcc',
-            name: 'San Diego Comic Con Málaga',
-            icon: 'star',
-            color: '#EAB308',
-            bg: 'rgba(234, 179, 8, 0.16)',
-            target: 2000,
-            initialSaved: 0
-          });
-        }
         state.sdccAddedV10 = true;
         changed = true;
       }
@@ -414,7 +411,241 @@ function loadState() {
 }
 
 function saveState() {
+  state._updatedAt = new Date().toISOString();
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
+  if (sbUser && !sbApplyingRemote) {
+    scheduleCloudPush();
+  }
+}
+
+function initSupabase() {
+  try {
+    if (!window.supabase || !window.supabase.createClient) return;
+    sbClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+    });
+    sbClient.auth.getSession().then(({ data }) => {
+      sbUser = data && data.session ? data.session.user : null;
+      if (sbUser) {
+        sbSyncStatus = 'synced';
+        syncWithCloud('auto');
+      }
+      if (ui.activeTab === 'history') renderHistory();
+    }).catch(() => {});
+    sbClient.auth.onAuthStateChange((_event, session) => {
+      const nextUser = session ? session.user : null;
+      const changed = (nextUser && nextUser.id) !== (sbUser && sbUser.id);
+      sbUser = nextUser;
+      sbSyncStatus = sbUser ? 'synced' : 'offline';
+      if (changed && sbUser) syncWithCloud('auto');
+      if (ui.activeTab === 'history') renderHistory();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && sbUser) {
+        syncWithCloud('pull');
+      }
+    });
+  } catch {}
+}
+
+function scheduleCloudPush() {
+  clearTimeout(sbSyncTimer);
+  sbSyncTimer = setTimeout(() => { pushStateToCloud(false); }, 1100);
+}
+
+async function pushStateToCloud(notify = false) {
+  if (!sbClient || !sbUser) return false;
+  sbSyncStatus = 'syncing';
+  try {
+    const cleanPayload = { ...state, _updatedAt: state._updatedAt || new Date().toISOString() };
+    const { error } = await sbClient
+      .from('user_app_state')
+      .upsert({ user_id: sbUser.id, data: cleanPayload, updated_at: cleanPayload._updatedAt }, { onConflict: 'user_id' });
+    if (error) throw error;
+    sbSyncStatus = 'synced';
+    if (notify) showToast('Subido a tu nube privada');
+    if (ui.activeTab === 'history') renderHistory();
+    return true;
+  } catch {
+    sbSyncStatus = 'error';
+    if (notify) showToast('No se pudo subir · se guardó en local');
+    return false;
+  }
+}
+
+async function syncWithCloud(mode = 'auto') {
+  if (!sbClient || !sbUser) return;
+  sbSyncStatus = 'syncing';
+  try {
+    const { data: row, error } = await sbClient
+      .from('user_app_state')
+      .select('data, updated_at')
+      .eq('user_id', sbUser.id)
+      .maybeSingle();
+    if (error) throw error;
+
+    const localHasData = (state.transactions && state.transactions.length > 0) ||
+      (state.portfolio && state.portfolio.assets && state.portfolio.assets.length > 0);
+    const remoteData = row && row.data && typeof row.data === 'object' ? row.data : null;
+    const remoteTime = row && row.updated_at ? new Date(row.updated_at).getTime() : 0;
+    const localTime = state._updatedAt ? new Date(state._updatedAt).getTime() : 0;
+
+    if (mode === 'push') {
+      await pushStateToCloud(true);
+      return;
+    }
+    if (mode === 'pull') {
+      if (remoteData && (remoteTime > localTime || !localHasData)) {
+        applyRemoteState(remoteData, row.updated_at);
+        showToast('Actualizado desde tu nube');
+      } else {
+        sbSyncStatus = 'synced';
+      }
+      return;
+    }
+    // Modo auto: si nube está vacía y local tiene datos -> sube; si nube es más nueva -> baja
+    if (!remoteData && localHasData) {
+      await pushStateToCloud(false);
+      showToast('Tus datos ya están guardados en tu nube');
+    } else if (remoteData && (remoteTime > localTime || !localHasData)) {
+      applyRemoteState(remoteData, row.updated_at);
+      showToast('Datos sincronizados desde tu nube');
+    } else if (localHasData && localTime > remoteTime) {
+      await pushStateToCloud(false);
+    } else {
+      sbSyncStatus = 'synced';
+    }
+  } catch {
+    sbSyncStatus = 'error';
+  }
+}
+
+function applyRemoteState(remoteData, updatedAt) {
+  sbApplyingRemote = true;
+  try {
+    state = {
+      ...state,
+      ...remoteData,
+      categories: Array.isArray(remoteData.categories) && remoteData.categories.length
+        ? normalizeCategories(remoteData.categories)
+        : state.categories,
+      goals: Array.isArray(remoteData.goals) && remoteData.goals.length
+        ? remoteData.goals
+        : state.goals,
+      portfolio: remoteData.portfolio && Array.isArray(remoteData.portfolio.assets)
+        ? remoteData.portfolio
+        : state.portfolio,
+      transactions: Array.isArray(remoteData.transactions) ? remoteData.transactions : [],
+      _updatedAt: updatedAt || remoteData._updatedAt || new Date().toISOString()
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    applyTheme();
+    renderHeader();
+    renderActiveView();
+    sbSyncStatus = 'synced';
+  } finally {
+    sbApplyingRemote = false;
+  }
+}
+
+function openCloudAuthSheet() {
+  if (!sbClient) {
+    showToast('Sin conexión con Supabase');
+    return;
+  }
+  if (sbUser) {
+    openSheet('Tu nube privada', `
+      <div class="imp-summary" style="flex-direction:column; align-items:stretch; gap:4px">
+        <span style="font-size:11.5px; color:var(--text-secondary)">Conectado como:</span>
+        <strong style="color:var(--green)">${escapeHtml(sbUser.email || '')}</strong>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap">
+        <button type="button" class="primary-btn" id="sb-push-now" style="height:48px; flex:1">Subir ahora</button>
+        <button type="button" class="primary-btn" id="sb-pull-now" style="height:48px; flex:1; background:var(--fill); color:var(--text); box-shadow:none">Bajar ahora</button>
+      </div>
+      <button type="button" class="primary-btn danger" id="sb-signout">Cerrar sesión</button>
+    `, (body) => {
+      body.querySelector('#sb-push-now').addEventListener('click', async () => {
+        await pushStateToCloud(true);
+        closeSheet(false);
+      });
+      body.querySelector('#sb-pull-now').addEventListener('click', async () => {
+        await syncWithCloud('pull');
+        closeSheet(false);
+      });
+      body.querySelector('#sb-signout').addEventListener('click', async () => {
+        await sbClient.auth.signOut();
+        sbUser = null;
+        sbSyncStatus = 'offline';
+        closeSheet(false);
+        renderHistory();
+        showToast('Sesión cerrada');
+      });
+    });
+    return;
+  }
+
+  let authMode = 'login';
+  const draw = () => {
+    openSheet(authMode === 'login' ? 'Entrar en tu nube' : 'Crear cuenta privada', `
+      <div class="segmented two" style="margin-bottom:4px">
+        <button type="button" class="seg-btn ${authMode === 'login' ? 'active' : ''}" id="sb-tab-in">Iniciar sesión</button>
+        <button type="button" class="seg-btn ${authMode === 'signup' ? 'active' : ''}" id="sb-tab-up">Crear cuenta</button>
+      </div>
+      <div class="bubble-grid">
+        <div class="bubble-trigger">
+          <span class="bt-caption">Correo</span>
+          <input type="email" id="sb-email" class="bt-input" placeholder="tu@correo.com" autocomplete="email">
+        </div>
+        <div class="bubble-trigger">
+          <span class="bt-caption">Contraseña</span>
+          <input type="password" id="sb-pass" class="bt-input" placeholder="Mín. 6 caracteres" autocomplete="${authMode === 'login' ? 'current-password' : 'new-password'}">
+        </div>
+      </div>
+      <button type="button" class="primary-btn" id="sb-submit">${authMode === 'login' ? 'Entrar y sincronizar' : 'Crear cuenta'}</button>
+      <p style="font-size:11.5px; color:var(--text-tertiary); text-align:center">Tus datos están protegidos por usuario (RLS). Nadie con el enlace puede ver tu cuenta.</p>
+    `, (body) => {
+      body.querySelector('#sb-tab-in').addEventListener('click', () => { authMode = 'login'; draw(); });
+      body.querySelector('#sb-tab-up').addEventListener('click', () => { authMode = 'signup'; draw(); });
+      body.querySelector('#sb-submit').addEventListener('click', async () => {
+        const email = (body.querySelector('#sb-email').value || '').trim();
+        const password = body.querySelector('#sb-pass').value || '';
+        if (!email || password.length < 6) {
+          showToast('Pon correo válido y contraseña de 6+ caracteres');
+          return;
+        }
+        const btn = body.querySelector('#sb-submit');
+        btn.textContent = 'Conectando…';
+        try {
+          if (authMode === 'signup') {
+            const { data, error } = await sbClient.auth.signUp({ email, password });
+            if (error) throw error;
+            if (data && data.session) {
+              sbUser = data.session.user;
+              await syncWithCloud('auto');
+              closeSheet(false);
+              showToast('Cuenta creada y sincronizada');
+            } else {
+              closeSheet(false);
+              showToast('Revisa tu correo para confirmar la cuenta');
+            }
+          } else {
+            const { data, error } = await sbClient.auth.signInWithPassword({ email, password });
+            if (error) throw error;
+            sbUser = data.user;
+            await syncWithCloud('auto');
+            closeSheet(false);
+            showToast('Sesión iniciada');
+          }
+          renderHistory();
+        } catch (err) {
+          btn.textContent = authMode === 'login' ? 'Entrar y sincronizar' : 'Crear cuenta';
+          showToast(err && err.message ? err.message.slice(0, 48) : 'Error de autenticación');
+        }
+      });
+    });
+  };
+  draw();
 }
 
 function applyTheme() {
@@ -3441,13 +3672,20 @@ function renderHistory() {
         <div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('settings', 18)}</div>
         <div class="cat-meta">
           <div class="cat-name">Ajustes y datos</div>
-          <div class="cat-count">Tus datos se guardan en este dispositivo · v26</div>
+          <div class="cat-count">Tus datos se guardan en este dispositivo · v27</div>
         </div>
         <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
       </button>
       <div class="cat-body-wrap">
         <div class="cat-body-inner">
           <div class="cat-body">
+            <div class="setting-row">
+              <div>
+                <div class="setting-title">Nube privada (PC ↔ móvil)</div>
+                <div class="setting-desc">${sbUser ? `Conectado: ${escapeHtml(sbUser.email)}` : 'Sincroniza automático con tu cuenta'}</div>
+              </div>
+              <button class="mini-pill-btn ${sbUser ? 'done' : ''}" id="btn-cloud-auth">${sbUser ? 'Sync ✓' : 'Entrar'}</button>
+            </div>
             <div class="setting-row">
               <div><div class="setting-title">Apariencia</div><div class="setting-desc">Modo claro, oscuro o del sistema</div></div>
               <button class="mini-pill-btn" id="btn-theme">${themeLabels[state.theme]}</button>
@@ -3645,6 +3883,7 @@ function renderHistory() {
     else { ui.openCats.add('__settings__'); card.classList.add('open'); }
   });
 
+  document.getElementById('btn-cloud-auth').addEventListener('click', openCloudAuthSheet);
   document.getElementById('btn-theme').addEventListener('click', () => {
     openBubblePicker({
       title: 'Apariencia', selected: state.theme,
@@ -4733,6 +4972,7 @@ function init() {
   });
   renderHeader();
   renderActiveView();
+  initSupabase();
 }
 
 document.addEventListener('DOMContentLoaded', init);
