@@ -40,7 +40,9 @@ const ICONS = {
   plane: '<path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/>',
   wrench: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.4 2.4-2.2-2.2 2.4-2.4z"/>',
   filter: '<polygon points="3 5 21 5 14 13 14 19 10 21 10 13 3 5"/>',
-  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>'
+  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>',
+  search: '<circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/>',
+  camera: '<path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.5"/>'
 };
 
 function iconSvg(name, size = 19, sw = 2.05) {
@@ -235,6 +237,8 @@ let state = {
   skippedHabits: {}, // { 'YYYY-MM': ['habitKey', ...] }
   hiddenHabits: [], // ['habitKey', ...] eliminados de habituales
   lastSubByCat: {}, // { catId: 'subconcept' }
+  uiLastTab: 'home',
+  uiLastMonth: '',
   cleanedDemoV10: false,
   sdccAddedV10: false,
   lastUsed: { type: 'expense', categoryId: 'casa', subconcept: 'Aporte mensual' },
@@ -249,7 +253,8 @@ let ui = {
   filters: {
     type: 'all', // 'all' | 'expense' | 'savings' | 'income'
     categoryId: 'all',
-    months: 6 // 3 | 6 | 12
+    months: 6, // 3 | 6 | 12
+    query: ''
   },
   addForm: {
     type: 'expense',
@@ -257,7 +262,8 @@ let ui = {
     subconcept: 'Aporte mensual',
     customSub: '',
     goalId: '',
-    budgetMonth: '', // '' = mismo mes que fecha, 'next' = mes siguiente, o 'YYYY-MM'
+    budgetMonth: '', // '' = auto (regla nómina), 'next' = mes siguiente, o 'YYYY-MM'
+    photo: '', // base64 comprimido opcional
     amount: '',
     date: todayStr(),
     recurring: false,
@@ -374,6 +380,12 @@ function loadState() {
   ui.addForm.type = state.lastUsed.type || 'expense';
   ui.addForm.categoryId = state.lastUsed.categoryId || 'casa';
   ui.addForm.subconcept = state.lastUsed.subconcept || '';
+  if (state.uiLastTab && ['home', 'categories', 'goals', 'history', 'add'].includes(state.uiLastTab)) {
+    ui.activeTab = state.uiLastTab;
+  }
+  if (state.uiLastMonth && /^\d{4}-\d{2}$/.test(state.uiLastMonth)) {
+    ui.currentMonth = state.uiLastMonth;
+  }
   applyTheme();
 }
 
@@ -425,9 +437,33 @@ function getSubconceptsForCat(catId) {
   const fromTx = state.transactions.filter(t => t.categoryId === catId && t.subconcept).map(t => t.subconcept);
   return [...new Set([...base, ...learned, ...fromTx])];
 }
+// Regla de ciclo de nómina:
+// Si hay una Nómina cobrada a partir del día 20 de un mes M (ej. 30 Dic),
+// esa nómina Y todo lo que entre en esa fecha o después en M cuenta para M+1 (ej. Ene).
+function getPaydayCutoffForMonth(monthKey) {
+  let earliest = null;
+  for (const t of state.transactions) {
+    if (t.categoryId !== 'nomina' || !t.date) continue;
+    if (t.date.slice(0, 7) !== monthKey) continue;
+    const day = Number(t.date.slice(8, 10));
+    if (day >= 20) {
+      if (!earliest || t.date < earliest) earliest = t.date;
+    }
+  }
+  return earliest;
+}
+
 function getTxMonth(t) {
-  if (t && t.budgetMonth) return t.budgetMonth;
-  return (t && t.date ? t.date : '').slice(0, 7);
+  if (!t) return '';
+  if (t.budgetMonth) return t.budgetMonth;
+  const dateStr = t.date || '';
+  const dm = dateStr.slice(0, 7);
+  if (!dm) return '';
+  const payday = getPaydayCutoffForMonth(dm);
+  if (payday && dateStr >= payday) {
+    return shiftMonthKey(dm, 1);
+  }
+  return dm;
 }
 function getMonthTx(monthKey) {
   return state.transactions
@@ -764,9 +800,50 @@ function renderHeader() {
   document.getElementById('current-month-label').textContent = formatMonthShort(ui.currentMonth);
 }
 
+function compressImageFile(file, callback) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 900;
+      let w = img.width, h = img.height;
+      if (w > maxDim || h > maxDim) {
+        if (w >= h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+        else { w = Math.round((w * maxDim) / h); h = maxDim; }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, h);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.62);
+      callback(dataUrl);
+    };
+    img.onerror = () => showToast('No se pudo leer la imagen');
+    img.src = String(reader.result);
+  };
+  reader.readAsDataURL(file);
+}
+
+function openPhotoLightbox(dataUrl) {
+  if (!dataUrl) return;
+  const existing = document.getElementById('photo-lightbox');
+  if (existing) existing.remove();
+  const wrap = document.createElement('div');
+  wrap.id = 'photo-lightbox';
+  wrap.className = 'photo-lightbox';
+  wrap.innerHTML = `<img src="${dataUrl}" alt="Ticket adjunto"><button type="button" class="sheet-close" id="lb-close">Cerrar</button>`;
+  document.body.appendChild(wrap);
+  const close = () => wrap.remove();
+  wrap.addEventListener('click', (e) => { if (e.target === wrap || e.target.id === 'lb-close') close(); });
+}
+
 function switchTab(tab) {
   if (ui.activeTab !== 'add' && tab === 'add') ui.prevTab = ui.activeTab;
   ui.activeTab = tab;
+  state.uiLastTab = tab;
+  saveState();
 
   document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.tab === tab);
@@ -933,6 +1010,7 @@ function renderTxRow(t, compact = false) {
               ${t.recurring ? '<span class="pill-tag">Fijo</span>' : ''}
               ${shiftedLabel ? `<span class="pill-tag" style="background:var(--green-soft); color:var(--green)">${shiftedLabel}</span>` : ''}
               ${fromSav ? '<span class="pill-tag" style="background:var(--orange-soft); color:var(--orange)">− Ahorros</span>' : ''}
+              ${t.photo ? `<span style="color:var(--accent); display:inline-flex" title="Con foto">${iconSvg('camera', 13, 2.2)}</span>` : ''}
             </div>
             <div class="tx-meta">${escapeHtml(metaParts.join(' · '))}</div>
           </div>
@@ -1304,6 +1382,26 @@ function renderAdd() {
         </div>
         <input type="text" id="add-note" class="bt-input" placeholder="Opcional" value="${escapeHtml(f.note)}">
       </div>
+
+      <div class="bubble-trigger">
+        <div class="bt-left">
+          ${f.photo
+            ? `<img src="${f.photo}" class="photo-thumb" id="add-photo-preview" alt="Ticket">`
+            : `<div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('camera', 16)}</div>`
+          }
+          <div>
+            <span class="bt-caption">Ticket / Foto</span>
+            <span class="bt-value" style="font-size:13.5px; color:var(--text-secondary)">${f.photo ? 'Foto adjuntada' : 'Opcional'}</span>
+          </div>
+        </div>
+        <div style="display:flex; gap:6px; align-items:center">
+          ${f.photo ? `<button type="button" class="skip-pill" id="add-photo-remove">Quitar</button>` : ''}
+          <label class="bt-chip" style="cursor:pointer; color:var(--accent)">
+            ${f.photo ? 'Cambiar' : 'Subir'}
+            <input type="file" id="add-photo-input" accept="image/*" hidden>
+          </label>
+        </div>
+      </div>
     </div>
 
     <button class="primary-btn" id="add-save-btn">
@@ -1455,6 +1553,18 @@ function renderAdd() {
     });
   }
   document.getElementById('add-note').addEventListener('input', (e) => { f.note = e.target.value; });
+  const addPhotoInp = document.getElementById('add-photo-input');
+  if (addPhotoInp) {
+    addPhotoInp.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      compressImageFile(file, (dataUrl) => { f.photo = dataUrl; renderAdd(); showToast('Foto adjuntada'); });
+    });
+  }
+  const addPhotoRem = document.getElementById('add-photo-remove');
+  if (addPhotoRem) addPhotoRem.addEventListener('click', () => { f.photo = ''; renderAdd(); });
+  const addPhotoPrev = document.getElementById('add-photo-preview');
+  if (addPhotoPrev) addPhotoPrev.addEventListener('click', () => openPhotoLightbox(f.photo));
   document.getElementById('add-save-btn').addEventListener('click', saveNewTransaction);
 }
 
@@ -1490,6 +1600,7 @@ function saveNewTransaction() {
     subconcept,
     goalId: (f.type === 'savings' || isFromSavingsCat(f.categoryId)) ? (f.goalId || '') : '',
     budgetMonth: resolvedBudgetMonth !== txDateMonth ? resolvedBudgetMonth : '',
+    photo: f.photo || '',
     amount,
     date: txDate,
     recurring: !!f.recurring,
@@ -1500,18 +1611,23 @@ function saveNewTransaction() {
   if (!state.lastSubByCat) state.lastSubByCat = {};
   state.lastSubByCat[f.categoryId] = subconcept;
   state.lastUsed = { type: f.type, categoryId: f.categoryId, subconcept };
+
+  // Evaluamos el mes real efectivo (por si se aplicó la regla de ciclo de nómina)
+  const effMonth = getTxMonth(newTx);
+  ui.currentMonth = effMonth || resolvedBudgetMonth;
+  state.uiLastMonth = ui.currentMonth;
   saveState();
 
-  ui.currentMonth = resolvedBudgetMonth;
   ui.addForm.amount = '';
   ui.addForm.note = '';
   ui.addForm.customSub = '';
   ui.addForm.goalId = '';
   ui.addForm.budgetMonth = '';
+  ui.addForm.photo = '';
   ui.addForm.subconcept = subconcept;
 
   switchTab('home');
-  const monthSuffix = resolvedBudgetMonth !== txDateMonth ? ` → ${formatMonthShort(resolvedBudgetMonth)}` : '';
+  const monthSuffix = effMonth && effMonth !== txDateMonth ? ` → ${formatMonthShort(effMonth)}` : '';
   showToast(`Guardado · ${formatMoney(amount)}${monthSuffix}`, 'Deshacer', () => {
     state.transactions = state.transactions.filter(t => t.id !== newTx.id);
     saveState();
@@ -1729,12 +1845,19 @@ function renderHistory() {
   for (let i = -(nMonths - 1); i <= 0; i++) months.push(shiftMonthKey(ui.currentMonth, i));
   const monthSet = new Set(months);
 
-  const isFiltered = flt.type !== 'all' || flt.categoryId !== 'all';
+  const q = (flt.query || '').trim().toLowerCase();
+  const isFiltered = flt.type !== 'all' || flt.categoryId !== 'all' || !!q;
   const filteredTxs = state.transactions.filter(t => {
     const mk = getTxMonth(t);
-    if (!monthSet.has(mk)) return false;
+    if (!q && !monthSet.has(mk)) return false;
     if (flt.type !== 'all' && t.type !== flt.type) return false;
     if (flt.categoryId !== 'all' && t.categoryId !== flt.categoryId) return false;
+    if (q) {
+      const cat = getCat(t.categoryId);
+      const goal = t.goalId ? getGoal(t.goalId) : null;
+      const hay = `${t.subconcept || ''} ${t.note || ''} ${cat.name} ${goal ? goal.name : ''} ${t.amount}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
     return true;
   }).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 
@@ -1762,6 +1885,12 @@ function renderHistory() {
   const themeLabels = { auto: 'Automático', light: 'Claro', dark: 'Oscuro' };
 
   el.innerHTML = `
+    <div class="search-pill">
+      <span style="color:var(--text-tertiary); display:flex">${iconSvg('search', 17, 2.2)}</span>
+      <input type="search" id="flt-search" placeholder="Buscar concepto, nota, categoría o €…" value="${escapeHtml(flt.query || '')}">
+      ${flt.query ? `<button type="button" class="search-clear" id="flt-search-clear" aria-label="Borrar búsqueda">×</button>` : ''}
+    </div>
+
     <div class="filter-bar">
       <button class="filter-pill ${flt.type !== 'all' ? 'active' : ''}" id="flt-type">${iconSvg('filter', 13, 2.4)} ${typeLabels[flt.type]}</button>
       <button class="filter-pill ${flt.categoryId !== 'all' ? 'active' : ''}" id="flt-cat">${escapeHtml(catLabel)}</button>
@@ -1907,6 +2036,21 @@ function renderHistory() {
     </div>
   `;
 
+  const searchInp = document.getElementById('flt-search');
+  if (searchInp) {
+    searchInp.addEventListener('input', (e) => {
+      const pos = e.target.selectionStart;
+      flt.query = e.target.value;
+      renderHistory();
+      const again = document.getElementById('flt-search');
+      if (again) { again.focus(); try { again.setSelectionRange(pos, pos); } catch {} }
+    });
+  }
+  const searchClr = document.getElementById('flt-search-clear');
+  if (searchClr) {
+    searchClr.addEventListener('click', () => { flt.query = ''; renderHistory(); });
+  }
+
   document.getElementById('flt-type').addEventListener('click', () => {
     openBubblePicker({
       title: 'Filtrar por tipo', selected: flt.type, chips: true,
@@ -2037,6 +2181,7 @@ function openEditTxSheet(txId) {
   let draftSub = tx.subconcept || cat.name;
   let draftRec = !!tx.recurring;
   let draftBudget = tx.budgetMonth || '';
+  let draftPhoto = tx.photo || '';
   const isPay = tx.type === 'income' || tx.categoryId === 'nomina' || tx.categoryId === 'nomina_extra';
 
   const draw = () => {
@@ -2058,6 +2203,7 @@ function openEditTxSheet(txId) {
       tx.date = newDate;
       tx.recurring = draftRec;
       tx.budgetMonth = (isPay && draftBudget && draftBudget !== newDmk) ? draftBudget : '';
+      tx.photo = draftPhoto || '';
       tx.note = ((bodyEl.querySelector('#edit-note') || {}).value || '').trim();
       saveState();
       renderActiveView();
@@ -2092,6 +2238,25 @@ function openEditTxSheet(txId) {
         <div class="bubble-trigger">
           <span class="bt-caption">Nota</span>
           <input type="text" id="edit-note" class="bt-input" placeholder="Opcional" value="${escapeHtml(tx.note || '')}">
+        </div>
+        <div class="bubble-trigger">
+          <div class="bt-left">
+            ${draftPhoto
+              ? `<img src="${draftPhoto}" class="photo-thumb" id="edit-photo-preview" alt="Ticket">`
+              : `<div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('camera', 16)}</div>`
+            }
+            <div>
+              <span class="bt-caption">Ticket / Foto</span>
+              <span class="bt-value" style="font-size:13.5px; color:var(--text-secondary)">${draftPhoto ? 'Toca para ampliar' : 'Sin foto'}</span>
+            </div>
+          </div>
+          <div style="display:flex; gap:6px; align-items:center">
+            ${draftPhoto ? `<button type="button" class="skip-pill" id="edit-photo-remove">Quitar</button>` : ''}
+            <label class="bt-chip" style="cursor:pointer; color:var(--accent)">
+              ${draftPhoto ? 'Cambiar' : 'Subir'}
+              <input type="file" id="edit-photo-input" accept="image/*" hidden>
+            </label>
+          </div>
         </div>
       </div>
       <button class="primary-btn danger" id="edit-delete">Eliminar movimiento</button>
@@ -2129,6 +2294,17 @@ function openEditTxSheet(txId) {
           });
         });
       }
+      const epInp = body.querySelector('#edit-photo-input');
+      if (epInp) epInp.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        compressImageFile(file, (url) => { draftPhoto = url; draw(); showToast('Foto lista'); });
+      });
+      const epRem = body.querySelector('#edit-photo-remove');
+      if (epRem) epRem.addEventListener('click', () => { draftPhoto = ''; draw(); });
+      const epPrev = body.querySelector('#edit-photo-preview');
+      if (epPrev) epPrev.addEventListener('click', () => openPhotoLightbox(draftPhoto));
+
       body.querySelector('#edit-delete').addEventListener('click', () => {
         closeSheet(false);
         deleteTransactionById(txId);
@@ -2159,6 +2335,8 @@ function openMonthPicker() {
       body.querySelectorAll('.month-cell').forEach(btn => {
         btn.addEventListener('click', () => {
           ui.currentMonth = btn.dataset.mk;
+          state.uiLastMonth = ui.currentMonth;
+          saveState();
           closeSheet();
           renderHeader();
           renderActiveView();
@@ -2290,10 +2468,12 @@ function init() {
 
   document.getElementById('month-prev').addEventListener('click', () => {
     ui.currentMonth = shiftMonthKey(ui.currentMonth, -1);
+    state.uiLastMonth = ui.currentMonth; saveState();
     renderHeader(); renderActiveView();
   });
   document.getElementById('month-next').addEventListener('click', () => {
     ui.currentMonth = shiftMonthKey(ui.currentMonth, 1);
+    state.uiLastMonth = ui.currentMonth; saveState();
     renderHeader(); renderActiveView();
   });
 
@@ -2311,8 +2491,17 @@ function init() {
   if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 
+  // Restaurar la última pestaña visitada (para no volver siempre a Inicio al refrescar)
+  const startTab = ui.activeTab || 'home';
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.tab === startTab);
+  });
+  document.getElementById('fab-add').classList.toggle('active', startTab === 'add');
+  document.querySelectorAll('.view').forEach(v => {
+    v.classList.toggle('active', v.id === `view-${startTab}`);
+  });
   renderHeader();
-  renderHome();
+  renderActiveView();
 }
 
 document.addEventListener('DOMContentLoaded', init);
