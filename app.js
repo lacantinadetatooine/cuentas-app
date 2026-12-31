@@ -345,8 +345,14 @@ function loadState() {
           ? parsed.goals
           : structuredClone(DEFAULT_GOALS),
         portfolio: parsed.portfolio && Array.isArray(parsed.portfolio.assets)
-          ? { assets: parsed.portfolio.assets, eurPerUsd: Number(parsed.portfolio.eurPerUsd) || 0.92, lastRefresh: parsed.portfolio.lastRefresh || '' }
-          : { assets: [], eurPerUsd: 0.92, lastRefresh: '' },
+          ? {
+              assets: parsed.portfolio.assets,
+              eurPerUsd: Number(parsed.portfolio.eurPerUsd) || 0.92,
+              lastRefresh: parsed.portfolio.lastRefresh || '',
+              lastSession: parsed.portfolio.lastSession || '',
+              history: Array.isArray(parsed.portfolio.history) ? parsed.portfolio.history : []
+            }
+          : { assets: [], eurPerUsd: 0.92, lastRefresh: '', lastSession: '', history: [] },
         transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
         customSubconcepts: parsed.customSubconcepts || {},
         hiddenHabits: Array.isArray(parsed.hiddenHabits) ? parsed.hiddenHabits : [],
@@ -1799,6 +1805,224 @@ function fxFactor(currency) {
   return currency === 'USD' ? (Number(state.portfolio.eurPerUsd) || 0.92) : 1;
 }
 
+function recordPortfolioSnapshot() {
+  const assets = state.portfolio.assets || [];
+  if (!assets.length) return;
+  let value = 0, invested = 0;
+  for (const a of assets) {
+    const st = computeAssetStats(a);
+    value += st.valueEur;
+    invested += st.investedEur;
+  }
+  if (!Array.isArray(state.portfolio.history)) state.portfolio.history = [];
+  const today = todayStr();
+  const snap = { date: today, value: Number(value.toFixed(2)), invested: Number(invested.toFixed(2)) };
+  const idx = state.portfolio.history.findIndex(h => h.date === today);
+  if (idx >= 0) state.portfolio.history[idx] = snap;
+  else state.portfolio.history.push(snap);
+  state.portfolio.history.sort((a, b) => a.date.localeCompare(b.date));
+  if (state.portfolio.history.length > 365) {
+    state.portfolio.history = state.portfolio.history.slice(-365);
+  }
+}
+
+const CHART_COLORS = ['#0A84FF', '#34D399', '#818CF8', '#F97316', '#EC4899', '#0891B2', '#EAB308', '#9333EA'];
+
+function renderPortfolioLineChart(totalValue, totalInvested) {
+  const rawHist = Array.isArray(state.portfolio.history) ? state.portfolio.history.slice() : [];
+  // Aseguramos incluir el punto actual
+  const today = todayStr();
+  if (!rawHist.length || rawHist[rawHist.length - 1].date !== today) {
+    rawHist.push({ date: today, value: totalValue, invested: totalInvested });
+  } else {
+    rawHist[rawHist.length - 1] = { date: today, value: totalValue, invested: totalInvested };
+  }
+
+  // Si solo hay 1 día de historial, dibujamos también el punto base "Invertido" para que ya se vea la línea de tendencia
+  const pts = rawHist.length === 1
+    ? [{ date: 'Inicio', value: totalInvested, invested: totalInvested }, rawHist[0]]
+    : rawHist;
+
+  const isUp = pts[pts.length - 1].value >= pts[0].invested;
+  const strokeCol = isUp ? '#10B981' : '#F43F5E';
+  const fillTop = isUp ? 'rgba(16, 185, 129, 0.28)' : 'rgba(244, 63, 94, 0.26)';
+  const fillBot = isUp ? 'rgba(16, 185, 129, 0.0)' : 'rgba(244, 63, 94, 0.0)';
+
+  const W = 320, H = 132, padX = 8, padY = 12;
+  const allVals = pts.flatMap(p => [p.value, p.invested]);
+  let minV = Math.min(...allVals);
+  let maxV = Math.max(...allVals);
+  if (maxV - minV < 1) { minV -= 5; maxV += 5; }
+  const range = maxV - minV;
+
+  const xOf = (i) => padX + (i / Math.max(1, pts.length - 1)) * (W - padX * 2);
+  const yOf = (v) => padY + (1 - (v - minV) / range) * (H - padY * 2);
+
+  const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)},${yOf(p.value).toFixed(1)}`).join(' ');
+  const areaPath = `${linePath} L${xOf(pts.length - 1).toFixed(1)},${H - padY} L${xOf(0).toFixed(1)},${H - padY} Z`;
+  const invPath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)},${yOf(p.invested).toFixed(1)}`).join(' ');
+  const lastX = xOf(pts.length - 1).toFixed(1);
+  const lastY = yOf(pts[pts.length - 1].value).toFixed(1);
+
+  return `
+    <div class="glass-card">
+      <div class="section-head" style="padding:0 0 2px">
+        <span class="section-title">Evolución de tu cartera</span>
+        <span class="pill-tag" style="background:var(--fill); color:var(--text-secondary)">${rawHist.length === 1 ? 'Día 1' : `${rawHist.length} días`}</span>
+      </div>
+      <div class="line-chart-wrap">
+        <svg viewBox="0 0 ${W} ${H}" class="line-chart-svg" preserveAspectRatio="none" aria-label="Evolución de cartera">
+          <defs>
+            <linearGradient id="pf-area-grad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="${fillTop}"/>
+              <stop offset="100%" stop-color="${fillBot}"/>
+            </linearGradient>
+          </defs>
+          <path d="${invPath}" fill="none" stroke="rgba(142,142,147,0.5)" stroke-width="1.5" stroke-dasharray="4 4"/>
+          <path d="${areaPath}" fill="url(#pf-area-grad)"/>
+          <path d="${linePath}" fill="none" stroke="${strokeCol}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="${lastX}" cy="${lastY}" r="5" fill="${strokeCol}" stroke="#FFFFFF" stroke-width="2"/>
+        </svg>
+        <div class="chart-meta-row">
+          <span>${rawHist.length === 1 ? 'Base invertida' : pts[0].date.slice(5)}</span>
+          <span>Mín ${formatMoney(minV)} · Máx ${formatMoney(maxV)}</span>
+          <span>Hoy</span>
+        </div>
+      </div>
+      ${rawHist.length === 1 ? `<p style="font-size:11px; color:var(--text-tertiary); text-align:center; margin-top:6px">A partir de hoy se guarda un punto cada día que actualices con el cierre.</p>` : ''}
+    </div>
+  `;
+}
+
+function renderPortfolioRankingChart(assets, statsMap, isYtd) {
+  const ranked = assets.map(a => {
+    const st = statsMap.get(a.id);
+    return {
+      a, st,
+      pE: isYtd ? st.ytdPnlEur : st.pnlEur,
+      pP: isYtd ? st.ytdPnlPct : st.pnlPct
+    };
+  }).sort((x, y) => y.pP - x.pP);
+
+  const maxAbs = Math.max(5, ...ranked.map(r => Math.abs(r.pP)));
+  return `
+    <div class="glass-card">
+      <div class="section-head" style="padding:0 0 2px">
+        <span class="section-title">Mejores y peores (${isYtd ? 'Este año' : 'Total'})</span>
+        <span class="pill-tag" style="background:var(--fill); color:var(--text-secondary)">Ranking %</span>
+      </div>
+      <div class="rank-list">
+        ${ranked.map(r => {
+          const pos = r.pP >= 0;
+          const sign = r.pP > 0.01 ? '+' : r.pP < -0.01 ? '−' : '';
+          const w = Math.max(4, Math.round((Math.abs(r.pP) / maxAbs) * 100));
+          return `
+            <button type="button" class="rank-row" data-open-detail="${r.a.id}">
+              <div class="rank-head">
+                <span>${escapeHtml(r.a.name)}</span>
+                <span style="color:${pos ? 'var(--green)' : 'var(--red)'}; font-variant-numeric:tabular-nums">${sign}${Math.abs(r.pP).toFixed(1)}% · ${sign}${formatMoney(Math.abs(r.pE))}</span>
+              </div>
+              <div class="rank-track">
+                <div class="rank-fill ${pos ? 'pos' : 'neg'}" style="width:${w}%"></div>
+              </div>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function renderPortfolioDonutChart(assets, statsMap, totalValue) {
+  if (totalValue <= 0) return '';
+  const items = assets
+    .map(a => ({ a, val: statsMap.get(a.id).valueEur }))
+    .filter(x => x.val > 0)
+    .sort((x, y) => y.val - x.val);
+
+  const size = 112, stroke = 16, r = (size - stroke) / 2, c = 2 * Math.PI * r;
+  let offset = 0;
+  const circles = items.map((it, idx) => {
+    const pct = it.val / totalValue;
+    const len = pct * c;
+    const col = CHART_COLORS[idx % CHART_COLORS.length];
+    const svg = `<circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${col}" stroke-width="${stroke}" stroke-dasharray="${len.toFixed(2)} ${(c - len).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}"/>`;
+    offset += len;
+    return svg;
+  }).join('');
+
+  return `
+    <div class="glass-card">
+      <div class="section-head" style="padding:0">
+        <span class="section-title">Peso en cartera</span>
+        <span class="pill-tag" style="background:var(--fill); color:var(--text-secondary)">${items.length} activos</span>
+      </div>
+      <div class="donut-flex">
+        <div class="ring-wrap" style="width:${size}px; height:${size}px">
+          <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" class="ring-svg">
+            <circle class="ring-track" cx="${size / 2}" cy="${size / 2}" r="${r}" stroke-width="${stroke}"/>
+            ${circles}
+          </svg>
+          <div class="ring-center">
+            <span style="font-size:10px; font-weight:600; color:var(--text-tertiary)">Total</span>
+            <span style="font-size:12px; font-weight:800">${items.length}</span>
+          </div>
+        </div>
+        <div class="donut-legend">
+          ${items.slice(0, 6).map((it, idx) => `
+            <div class="donut-leg-row">
+              <span class="donut-leg-left">
+                <i class="dot" style="background:${CHART_COLORS[idx % CHART_COLORS.length]}"></i>
+                <span class="donut-leg-name">${escapeHtml(it.a.name)}</span>
+              </span>
+              <span class="donut-leg-pct">${Math.round((it.val / totalValue) * 100)}%</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderBrokersChart(assets) {
+  const byPlat = new Map();
+  let total = 0;
+  for (const a of assets) {
+    const st = computeAssetStats(a);
+    const fx = fxFactor(a.currency || 'USD');
+    for (const l of (a.lots || [])) {
+      const platName = String(l.platform || 'Otro').replace(/\s*\([^)]*\)\s*$/, '').trim();
+      const valEur = (Number(l.shares) || 0) * st.curPriceNative * fx;
+      byPlat.set(platName, (byPlat.get(platName) || 0) + valEur);
+      total += valEur;
+    }
+  }
+  if (total <= 0 || byPlat.size === 0) return '';
+  const rows = [...byPlat.entries()].sort((a, b) => b[1] - a[1]);
+  return `
+    <div class="glass-card">
+      <div class="section-head" style="padding:0 0 2px">
+        <span class="section-title">Por plataforma / broker</span>
+        <span class="pill-tag" style="background:var(--fill); color:var(--text-secondary)">${rows.length}</span>
+      </div>
+      <div class="rank-list">
+        ${rows.map(([name, val]) => {
+          const pct = Math.round((val / total) * 100);
+          return `
+            <div class="rank-row">
+              <div class="rank-head">
+                <span>${escapeHtml(name)}</span>
+                <span style="font-variant-numeric:tabular-nums">${formatMoney(val)} · ${pct}%</span>
+              </div>
+              <div class="rank-track"><div class="rank-fill neu" style="width:${Math.max(4, pct)}%"></div></div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+}
+
 function computeAssetStats(asset) {
   const lots = Array.isArray(asset.lots) ? asset.lots : [];
   let totalShares = 0;
@@ -1986,6 +2210,7 @@ async function refreshPortfolioPrices(manual = false) {
       }
     }
     state.portfolio.lastRefresh = (staticData && staticData.updatedAt) || new Date().toISOString();
+    recordPortfolioSnapshot();
     saveState();
   } finally {
     ui.refreshingQuotes = false;
@@ -2365,6 +2590,14 @@ function renderInvestments(el, switcherHtml) {
         ` : ''}
       </div>
     `}
+
+    ${allAssets.length ? `
+      <div class="section-head"><span class="section-title">Gráficos y rendimiento</span></div>
+      ${renderPortfolioLineChart(totalValue, totalInvested)}
+      ${renderPortfolioRankingChart(allAssets, statsMap, isYtd)}
+      ${renderPortfolioDonutChart(allAssets, statsMap, totalValue)}
+      ${renderBrokersChart(allAssets)}
+    ` : ''}
   `;
 
   el.querySelectorAll('[data-gm]').forEach(btn => {
@@ -2486,6 +2719,7 @@ function openAssetSheet(assetId, prefill = null) {
           currentPrice: cp || av, ytdPrice: yp, lots
         });
       }
+      recordPortfolioSnapshot();
       saveState(); renderGoals();
       showToast(existing ? 'Activo actualizado' : `"${name}" añadido`);
       if (!existing && ticker) setTimeout(() => refreshPortfolioPrices(false), 150);
@@ -2606,6 +2840,7 @@ function openLotSheet(assetId, lotId) {
       } else {
         asset.lots.push({ id: 'lot_' + uid(), platform: draftPlatform, shares, avgPrice, photo: draftPhoto });
       }
+      recordPortfolioSnapshot();
       saveState(); renderGoals();
       showToast('Posición guardada · precio medio recalculado');
       return true;
@@ -3000,7 +3235,7 @@ function renderHistory() {
         <div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('settings', 18)}</div>
         <div class="cat-meta">
           <div class="cat-name">Ajustes y datos</div>
-          <div class="cat-count">Tus datos se guardan en este dispositivo · v23</div>
+          <div class="cat-count">Tus datos se guardan en este dispositivo · v24</div>
         </div>
         <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
       </button>
