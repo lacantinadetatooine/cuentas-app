@@ -576,17 +576,17 @@ function openBubblePicker({ title, options, selected, chips = false, onSelect })
 function closeBubblePicker() {
   const backdrop = document.getElementById('bubble-backdrop');
   const pop = document.getElementById('bubble-popover');
+  const list = document.getElementById('bubble-list');
+  const header = document.getElementById('bubble-header');
   backdrop.classList.remove('open');
   pop.classList.remove('open');
+  // Limpiamos opciones al instante para que nunca queden botones fantasma clicables
+  list.innerHTML = '';
+  header.innerHTML = '';
+  backdrop.hidden = true;
+  pop.hidden = true;
   ui.bubbleOpen = false;
-  ui.bubbleClosing = true;
-  setTimeout(() => {
-    if (!ui.bubbleOpen) {
-      backdrop.hidden = true;
-      pop.hidden = true;
-      ui.bubbleClosing = false;
-    }
-  }, 240);
+  ui.bubbleClosing = false;
 }
 
 // ==========================================================
