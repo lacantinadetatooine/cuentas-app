@@ -2572,7 +2572,7 @@ function renderHistory() {
         <div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('settings', 18)}</div>
         <div class="cat-meta">
           <div class="cat-name">Ajustes y datos</div>
-          <div class="cat-count">Tus datos se guardan en este dispositivo · v15</div>
+          <div class="cat-count">Tus datos se guardan en este dispositivo · v16</div>
         </div>
         <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
       </button>
@@ -2597,6 +2597,10 @@ function renderHistory() {
             <div class="setting-row">
               <div><div class="setting-title">Subir extracto bancario</div><div class="setting-desc">PDF o CSV del año — autocategoriza</div></div>
               <button class="mini-pill-btn" id="btn-import-bank">Subir</button>
+            </div>
+            <div class="setting-row">
+              <div><div class="setting-title">Limpiar importación</div><div class="setting-desc">Borra solo lo subido (deja tus manuales)</div></div>
+              <button class="mini-pill-btn danger" id="btn-clean-import">Revisar</button>
             </div>
             <div class="setting-row">
               <div><div class="setting-title">Excel / CSV</div><div class="setting-desc">Descarga tus movimientos</div></div>
@@ -2742,6 +2746,7 @@ function renderHistory() {
   document.getElementById('btn-export-csv').addEventListener('click', exportCsv);
   document.getElementById('btn-import-json').addEventListener('click', () => document.getElementById('import-file-input').click());
   document.getElementById('btn-import-bank').addEventListener('click', () => document.getElementById('import-bank-input').click());
+  document.getElementById('btn-clean-import').addEventListener('click', openCleanImportSheet);
   const emptyImpBank = document.getElementById('btn-empty-import-bank');
   if (emptyImpBank) emptyImpBank.addEventListener('click', () => document.getElementById('import-bank-input').click());
   document.getElementById('btn-clear-all').addEventListener('click', () => {
@@ -3116,59 +3121,145 @@ function normalizeDateToken(tok) {
   return '';
 }
 
-function parseBankLines(rawText) {
-  const lines = String(rawText || '').split(/\r?\n/).map(l => l.trim()).filter(l => l.length >= 6);
-  const items = [];
-  const dateRx = /(\b\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}\b|\b\d{4}[\/\-]\d{1,2}[\/\-]\d{1,2}\b)/;
-  const amtRx = /([+\-]?\d{1,3}(?:[.\s]\d{3})*(?:,\d{2})|[+\-]?\d+(?:[.,]\d{2}))\s*€?/g;
+function splitCsvRow(line, sep) {
+  const out = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') { cur += '"'; i++; }
+      else inQuotes = !inQuotes;
+    } else if (ch === sep && !inQuotes) {
+      out.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  out.push(cur.trim());
+  return out;
+}
 
-  for (const line of lines) {
-    // Detectar CSV / TSV con ; o \t o ,
-    const sep = line.includes('\t') ? '\t' : (line.split(';').length >= 3 ? ';' : null);
+function cleanBankConcept(raw) {
+  let s = String(raw || '')
+    .replace(/[\u00a0]/g, ' ')
+    .replace(/^[\s,;:"'·\-_]+|[\s,;:"'·\-_]+$/g, '')
+    .replace(/,{2,}/g, ' ')
+    .replace(/;{2,}/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Quitar prefijos típicos feos de bancos españoles
+  s = s.replace(/^(compra en|pago en|compra tarjeta|cargo|recibo|adeudo)\s+/i, '');
+  const low = stripAccents(s);
+  if (low.includes('abono de nomina') || low === 'nomina' || low.startsWith('nomina ')) return 'Nómina';
+  if (low.includes('apple.com/bill') || low.includes('itunes.com')) return 'Suscripción Apple';
+  if (low.includes('hbo max') || low.includes('hbomax')) return 'HBO Max';
+  if (low.includes('skyshowtime')) return 'SkyShowtime';
+  if (low.includes('planeta comic') || low.includes('planeta deagostini')) return 'Planeta Cómic';
+  return s.slice(0, 60) || 'Movimiento bancario';
+}
+
+function detectCsvSeparator(lines) {
+  const sample = lines.slice(0, 12);
+  const scores = { ';': 0, '\t': 0, ',': 0 };
+  for (const sep of [';', '\t', ',']) {
+    const counts = sample.map(l => splitCsvRow(l, sep).length);
+    const good = counts.filter(c => c >= 3);
+    scores[sep] = good.length * 10 + (good.length ? Math.min(...good) : 0);
+  }
+  let best = null, bestScore = 0;
+  for (const [sep, sc] of Object.entries(scores)) {
+    if (sc > bestScore) { bestScore = sc; best = sep; }
+  }
+  return bestScore >= 13 ? best : null;
+}
+
+function parseBankLines(rawText) {
+  const lines = String(rawText || '').split(/\r?\n/).map(l => l.trim()).filter(l => l.length >= 5);
+  const items = [];
+  const sep = detectCsvSeparator(lines);
+  const dateRx = /(\b\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}\b|\b\d{4}[\/\-]\d{1,2}[\/\-]\d{1,2}\b)/;
+  const amtRx = /([+\-−]?\d{1,3}(?:[.\s]\d{3})*(?:,\d{2})|[+\-−]?\d+(?:[.,]\d{2}))\s*€?/g;
+
+  // Detectar índices de columnas si el CSV tiene cabecera (Fecha, Concepto, Importe, Saldo)
+  let colMap = { date: -1, concept: -1, amount: -1, balance: -1 };
+  let startIdx = 0;
+  if (sep) {
+    for (let i = 0; i < Math.min(20, lines.length); i++) {
+      const cols = splitCsvRow(lines[i], sep).map(c => stripAccents(c));
+      const dIdx = cols.findIndex(c => c.includes('fecha'));
+      const aIdx = cols.findIndex(c => c.includes('importe') || c.includes('cantidad') || c.includes('monto') || c.includes('eur'));
+      const cIdx = cols.findIndex(c => c.includes('concepto') || c.includes('descrip') || c.includes('detalle') || c.includes('movimiento') || c.includes('comercio'));
+      const bIdx = cols.findIndex(c => c.includes('saldo') || c.includes('balance'));
+      if (dIdx !== -1 && (aIdx !== -1 || cIdx !== -1)) {
+        colMap = { date: dIdx, concept: cIdx, amount: aIdx, balance: bIdx };
+        startIdx = i + 1;
+        break;
+      }
+    }
+  }
+
+  for (let i = startIdx; i < lines.length; i++) {
+    const line = lines[i];
     let date = '', concept = '', amount = NaN;
 
     if (sep) {
-      const cols = line.split(sep).map(c => c.replace(/^"|"$/g, '').trim());
-      for (const c of cols) {
-        if (!date) {
+      const cols = splitCsvRow(line, sep);
+      if (colMap.date !== -1 && cols[colMap.date]) {
+        date = normalizeDateToken(cols[colMap.date]);
+      }
+      if (!date) {
+        for (const c of cols) {
           const nd = normalizeDateToken(c);
-          if (nd) { date = nd; continue; }
+          if (nd) { date = nd; break; }
         }
       }
       if (!date) continue;
-      // Buscar el primer importe válido que no sea la fecha ni saldo final (normalmente anteúltima o columna con signo)
-      const numCandidates = [];
-      for (const c of cols) {
-        if (normalizeDateToken(c)) continue;
-        if (/^[+\-−]?\s*[\d.\s,]+€?$/.test(c) && /[\d]/.test(c)) {
-          const clean = c.replace('−', '-');
-          const n = parseEsNumber(clean);
-          if (!isNaN(n) && Math.abs(n) > 0 && Math.abs(n) < 500000) numCandidates.push(n);
-        } else if (c.length >= 3 && c.length > concept.length) {
-          concept = c;
+
+      if (colMap.concept !== -1 && cols[colMap.concept]) {
+        concept = cols[colMap.concept];
+      }
+      if (colMap.amount !== -1 && cols[colMap.amount]) {
+        amount = parseEsNumber(cols[colMap.amount].replace('−', '-'));
+      }
+
+      // Fallback si no había cabecera clara (evitamos SIEMPRE la columna Saldo)
+      if (!concept || isNaN(amount)) {
+        const numCands = [];
+        cols.forEach((c, idx) => {
+          if (idx === colMap.balance) return;
+          if (!c || normalizeDateToken(c)) return;
+          if (/^[+\-−]?\s*[\d.\s,]+€?$/.test(c) && /\d/.test(c)) {
+            const n = parseEsNumber(c.replace('−', '-'));
+            if (!isNaN(n) && Math.abs(n) > 0 && Math.abs(n) < 500000) numCands.push({ idx, n });
+          } else if (!concept && c.length >= 3) {
+            concept = c;
+          } else if (c.length > concept.length && !/^\d+$/.test(c)) {
+            concept = c;
+          }
+        });
+        if (isNaN(amount) && numCands.length) {
+          // Si hay varios importes, ignoramos el último si parece saldo (muy grande o sin signo cuando el primero tiene signo)
+          amount = numCands[0].n;
         }
       }
-      if (numCandidates.length) amount = numCandidates[0];
     } else {
       const dm = line.match(dateRx);
       if (!dm) continue;
       date = normalizeDateToken(dm[1]);
       if (!date) continue;
-      const amts = [...line.matchAll(amtRx)].map(x => parseEsNumber(x[1])).filter(n => !isNaN(n) && Math.abs(n) > 0 && Math.abs(n) < 500000);
+      const amts = [...line.matchAll(amtRx)]
+        .map(x => parseEsNumber(x[1].replace('−', '-')))
+        .filter(n => !isNaN(n) && Math.abs(n) > 0 && Math.abs(n) < 500000);
       if (!amts.length) continue;
-      // En extractos PDF con "Importe  Saldo", el primero suele ser el movimiento real
       amount = amts[0];
-      concept = line
-        .replace(dateRx, ' ')
-        .replace(dateRx, ' ')
-        .replace(amtRx, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
+      concept = line.replace(dateRx, ' ').replace(dateRx, ' ').replace(amtRx, ' ');
     }
 
     if (!date || isNaN(amount) || amount === 0) continue;
-    concept = (concept || 'Movimiento bancario').replace(/^[\s\-·]+|[\s\-·]+$/g, '').slice(0, 60);
-    if (!concept) concept = 'Movimiento bancario';
+    concept = cleanBankConcept(concept);
     const guess = autoCategorizeText(concept, amount);
     items.push({
       id: uid(),
@@ -3182,6 +3273,76 @@ function parseBankLines(rawText) {
     });
   }
   return items;
+}
+
+function openCleanImportSheet() {
+  // Detecta movimientos importados: o bien marcados con importBatch, o los que vinieron con comas sueltas del fallo de v15
+  const flagged = state.transactions.filter(t => {
+    const s = String(t.subconcept || '');
+    return !!t.importBatch || s.includes(',,') || s.startsWith(',') || /,\s*,/.test(s);
+  });
+  const candidates = flagged.length ? flagged : state.transactions.filter(t => !t.recurring && !t.note && !t.goalId && !t.photo);
+
+  if (!candidates.length) {
+    showToast('No hay movimientos importados para limpiar');
+    return;
+  }
+
+  const selectedIds = new Set(flagged.length ? flagged.map(t => t.id) : []);
+
+  const draw = () => {
+    const removeSelected = () => {
+      if (!selectedIds.size) { showToast('No seleccionaste ninguno'); return true; }
+      const backup = state.transactions.filter(t => selectedIds.has(t.id));
+      state.transactions = state.transactions.filter(t => !selectedIds.has(t.id));
+      saveState();
+      renderActiveView();
+      showToast(`Eliminados ${backup.length} importados`, 'Deshacer', () => {
+        state.transactions.push(...backup);
+        saveState();
+        renderActiveView();
+      });
+      return true;
+    };
+
+    openSheet(`Limpiar (${selectedIds.size})`, `
+      <div class="imp-summary">
+        <span>${flagged.length ? 'Detectados del archivo' : 'Selecciona los que quieras quitar'}</span>
+        <button type="button" class="section-link" id="cl-toggle">${selectedIds.size === candidates.length ? 'Ninguno' : 'Todos'}</button>
+      </div>
+      <div class="imp-list">
+        ${candidates.map(t => {
+          const on = selectedIds.has(t.id);
+          return `
+            <div class="imp-row ${on ? '' : 'skipped'}">
+              <button type="button" class="imp-check ${on ? 'on' : ''}" data-cl-id="${t.id}">${iconSvg('check', 12, 3)}</button>
+              <div class="imp-info">
+                <div class="imp-title">${escapeHtml(t.subconcept)}</div>
+                <div class="imp-meta"><span>${t.date}</span><span>${escapeHtml(getCat(t.categoryId).name)}</span></div>
+              </div>
+              <div class="tx-amount ${t.type}" style="font-size:13px">${t.type === 'income' ? '+' : '−'}${formatMoney(t.amount)}</div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+      <p style="font-size:11.5px; color:var(--text-tertiary); text-align:center">Solo se borrarán los marcados en azul. Pulsa <strong>Listo</strong> arriba para limpiar.</p>
+    `, (body) => {
+      body.querySelector('#cl-toggle').addEventListener('click', () => {
+        if (selectedIds.size === candidates.length) selectedIds.clear();
+        else candidates.forEach(t => selectedIds.add(t.id));
+        draw();
+      });
+      body.querySelectorAll('[data-cl-id]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.clId;
+          if (selectedIds.has(id)) selectedIds.delete(id);
+          else selectedIds.add(id);
+          draw();
+        });
+      });
+    }, removeSelected);
+  };
+  draw();
 }
 
 function loadPdfJs() {
@@ -3250,8 +3411,12 @@ async function handleBankImportFile(e) {
 
 function openImportPreviewSheet(items, fileName) {
   const draw = () => {
-    const activeCount = items.filter(i => i.include).length;
+    const activeItems = items.filter(i => i.include);
+    const activeCount = activeItems.length;
+    const sumInc = activeItems.filter(i => i.type === 'income').reduce((s, i) => s + i.amount, 0);
+    const sumExp = activeItems.filter(i => i.type !== 'income').reduce((s, i) => s + i.amount, 0);
     const doImport = () => {
+      const batchId = 'imp_' + uid();
       const existingKeys = new Set(state.transactions.map(t => `${t.date}|${Number(t.amount)}|${stripAccents(t.subconcept)}`));
       let added = 0, skippedDup = 0;
       for (const it of items) {
@@ -3267,6 +3432,7 @@ function openImportPreviewSheet(items, fileName) {
           amount: it.amount,
           date: it.date,
           recurring: false,
+          importBatch: batchId,
           note: ''
         });
         added++;
@@ -3278,9 +3444,14 @@ function openImportPreviewSheet(items, fileName) {
     };
 
     openSheet(`Revisar (${activeCount})`, `
-      <div class="imp-summary">
-        <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap">${escapeHtml(fileName)}</span>
-        <button type="button" class="section-link" id="imp-toggle-all">${activeCount === items.length ? 'Ninguno' : 'Todos'}</button>
+      <div class="imp-summary" style="flex-direction:column; align-items:stretch; gap:4px">
+        <div style="display:flex; justify-content:space-between; gap:8px">
+          <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap">${escapeHtml(fileName)}</span>
+          <button type="button" class="section-link" id="imp-toggle-all">${activeCount === items.length ? 'Ninguno' : 'Todos'}</button>
+        </div>
+        <div style="font-size:11.5px; color:var(--text-secondary)">
+          Ingresos: <strong style="color:var(--green)">+${formatMoney(sumInc)}</strong> · Salidas: <strong>−${formatMoney(sumExp)}</strong>
+        </div>
       </div>
       <div class="imp-list">
         ${items.slice(0, 150).map((it, idx) => {
