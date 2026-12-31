@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cuentas-v22';
+const CACHE_NAME = 'cuentas-v23';
 const ASSETS = [
   './',
   './index.html',
