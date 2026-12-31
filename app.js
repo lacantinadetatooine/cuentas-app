@@ -1787,7 +1787,7 @@ function renderGoals() {
 // ==========================================================
 // INVERSIONES (ACCIONES & ETFs MULTI-PLATAFORMA)
 // ==========================================================
-const DEFAULT_PLATFORMS = ['Trade Republic', 'MyInvestor', 'DEGIRO', 'Interactive Brokers', 'Revolut', 'Indexa Capital', 'Otro'];
+const DEFAULT_PLATFORMS = ['Trading 212', 'Trade Republic', 'MyInvestor', 'DEGIRO', 'Interactive Brokers', 'Revolut', 'Indexa Capital', 'Otro'];
 
 function getAssetById(id) {
   return (state.portfolio.assets || []).find(a => a.id === id) || null;
@@ -1962,7 +1962,10 @@ function renderInvestments(el, switcherHtml) {
 
     <div class="section-head">
       <span class="section-title">Acciones y ETFs (multi-plataforma)</span>
-      <button type="button" class="section-link" id="btn-new-asset">+ Añadir activo</button>
+      <div style="display:flex; gap:10px; align-items:center">
+        <button type="button" class="section-link" id="btn-scan-stock" style="display:inline-flex; align-items:center; gap:4px">${iconSvg('camera', 13, 2.4)} Foto</button>
+        <button type="button" class="section-link" id="btn-new-asset">+ Manual</button>
+      </div>
     </div>
 
     ${assets.length ? `
@@ -2027,7 +2030,10 @@ function renderInvestments(el, switcherHtml) {
         <div class="icon-box" style="margin:0 auto; background:var(--indigo-soft); color:var(--indigo)">${iconSvg('trend', 22)}</div>
         <h3>Centraliza tus acciones y ETFs</h3>
         <p>Añade una acción o ETF con tus compras en cada plataforma: la app calcula tu <strong>precio promedio real</strong>, tus beneficios/pérdidas y actualiza precios 2–3 veces al día.</p>
-        <button type="button" class="bubble-inline-btn" id="inv-empty-add" style="margin:12px auto 0">${iconSvg('plus', 14, 2.6)} Añadir primera inversión</button>
+        <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-top:12px">
+          <button type="button" class="bubble-inline-btn" id="inv-empty-scan" style="margin:0">${iconSvg('camera', 14, 2.4)} Subir captura (auto)</button>
+          <button type="button" class="bubble-inline-btn" id="inv-empty-add" style="margin:0; background:var(--fill); color:var(--text)">${iconSvg('plus', 14, 2.6)} Añadir manual</button>
+        </div>
       </div>
     `}
   `;
@@ -2043,6 +2049,9 @@ function renderInvestments(el, switcherHtml) {
   document.getElementById('inv-range-ytd').addEventListener('click', () => { ui.investRange = 'ytd'; renderGoals(); });
   document.getElementById('inv-refresh-btn').addEventListener('click', () => refreshPortfolioPrices(true));
   document.getElementById('btn-new-asset').addEventListener('click', () => openAssetSheet(null));
+  document.getElementById('btn-scan-stock').addEventListener('click', () => document.getElementById('import-stock-photo').click());
+  const emptyScan = document.getElementById('inv-empty-scan');
+  if (emptyScan) emptyScan.addEventListener('click', () => document.getElementById('import-stock-photo').click());
   const emptyAdd = document.getElementById('inv-empty-add');
   if (emptyAdd) emptyAdd.addEventListener('click', () => openAssetSheet(null));
 
@@ -2071,18 +2080,19 @@ function renderInvestments(el, switcherHtml) {
   maybeAutoRefreshPortfolio();
 }
 
-function openAssetSheet(assetId) {
+function openAssetSheet(assetId, prefill = null) {
   const existing = assetId ? getAssetById(assetId) : null;
-  let draftName = existing ? existing.name : '';
-  let draftTicker = existing ? (existing.ticker || '') : '';
-  let draftCur = existing ? (existing.currency || 'EUR') : 'EUR';
-  let draftKind = existing ? (existing.kind || 'stock') : 'stock';
-  let draftPrice = existing && existing.currentPrice ? String(existing.currentPrice) : '';
+  let draftName = existing ? existing.name : (prefill && prefill.name ? prefill.name : '');
+  let draftTicker = existing ? (existing.ticker || '') : (prefill && prefill.ticker ? prefill.ticker : '');
+  let draftCur = existing ? (existing.currency || 'EUR') : (prefill && prefill.currency ? prefill.currency : 'EUR');
+  let draftKind = existing ? (existing.kind || 'stock') : (prefill && prefill.kind ? prefill.kind : 'stock');
+  let draftPrice = existing && existing.currentPrice ? String(existing.currentPrice) : (prefill && prefill.currentPrice ? String(prefill.currentPrice) : '');
   let draftYtd = existing && existing.ytdPrice ? String(existing.ytdPrice) : '';
   // Primer lote rápido si es nuevo activo
-  let draftPlatform = 'Trade Republic';
-  let draftShares = '';
-  let draftAvg = '';
+  let draftPlatform = (prefill && prefill.platform) ? prefill.platform : 'Trading 212';
+  let draftShares = (prefill && prefill.shares) ? String(prefill.shares) : '';
+  let draftAvg = (prefill && prefill.avgPrice) ? String(prefill.avgPrice) : '';
+  let draftPhoto = (prefill && prefill.photo) ? prefill.photo : '';
 
   const sync = () => {
     const b = document.getElementById('sheet-body');
@@ -2111,7 +2121,7 @@ function openAssetSheet(assetId) {
         const sh = parseFloat(String(draftShares).replace(',', '.')) || 0;
         const av = parseFloat(String(draftAvg).replace(',', '.')) || 0;
         if (sh > 0 && av > 0) {
-          lots.push({ id: 'lot_' + uid(), platform: draftPlatform, shares: sh, avgPrice: av, photo: '' });
+          lots.push({ id: 'lot_' + uid(), platform: draftPlatform, shares: sh, avgPrice: av, photo: draftPhoto });
         }
         state.portfolio.assets.push({
           id: 'ast_' + uid(), name, ticker, currency: draftCur, kind: draftKind,
@@ -2210,7 +2220,7 @@ function openLotSheet(assetId, lotId) {
   const asset = getAssetById(assetId);
   if (!asset) return;
   const existing = lotId ? (asset.lots || []).find(l => l.id === lotId) : null;
-  let draftPlatform = existing ? existing.platform : 'MyInvestor';
+  let draftPlatform = existing ? existing.platform : 'Trading 212';
   let draftShares = existing ? String(existing.shares) : '';
   let draftAvg = existing ? String(existing.avgPrice) : '';
   let draftPhoto = existing ? (existing.photo || '') : '';
@@ -2610,7 +2620,7 @@ function renderHistory() {
         <div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('settings', 18)}</div>
         <div class="cat-meta">
           <div class="cat-name">Ajustes y datos</div>
-          <div class="cat-count">Tus datos se guardan en este dispositivo · v17</div>
+          <div class="cat-count">Tus datos se guardan en este dispositivo · v18</div>
         </div>
         <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
       </button>
@@ -3412,6 +3422,95 @@ function openCleanImportSheet() {
   draw();
 }
 
+function loadTesseract() {
+  if (window.Tesseract) return Promise.resolve(window.Tesseract);
+  return new Promise((resolve, reject) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+    sc.onload = () => window.Tesseract ? resolve(window.Tesseract) : reject(new Error('ocr missing'));
+    sc.onerror = () => reject(new Error('No se pudo cargar OCR'));
+    document.head.appendChild(sc);
+  });
+}
+
+function parseBrokerOcrText(text) {
+  const raw = String(text || '');
+  const low = stripAccents(raw);
+  const out = {
+    name: '',
+    ticker: '',
+    kind: (low.includes('etf') || low.includes('ucits') || low.includes('msci') || low.includes('s&p') || low.includes('vwce')) ? 'etf' : 'stock',
+    currency: raw.includes('$') && !raw.includes('€') ? 'USD' : 'EUR',
+    platform: 'Trading 212',
+    shares: '',
+    avgPrice: '',
+    currentPrice: ''
+  };
+
+  if (low.includes('trading 212') || low.includes('trading212')) out.platform = 'Trading 212';
+  else if (low.includes('trade republic')) out.platform = 'Trade Republic';
+  else if (low.includes('myinvestor')) out.platform = 'MyInvestor';
+  else if (low.includes('degiro')) out.platform = 'DEGIRO';
+  else if (low.includes('interactive brokers') || low.includes('ibkr')) out.platform = 'Interactive Brokers';
+  else if (low.includes('revolut')) out.platform = 'Revolut';
+
+  const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const numRx = /(\d{1,5}(?:[.,]\d{1,6})?)/;
+
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    const nl = stripAccents(l);
+    const next = lines[i + 1] || '';
+
+    // Títulos / shares
+    if (!out.shares && (nl.includes('acciones') || nl.includes('titulos') || nl.includes('particip') || nl.includes('shares') || nl.includes('cantidad') || nl.includes('quantity'))) {
+      const m = (l + ' ' + next).match(/\b(\d{1,5}(?:[.,]\d{1,6})?)\b/);
+      if (m) out.shares = m[1].replace(',', '.');
+    }
+    // Precio medio
+    if (!out.avgPrice && (nl.includes('precio medio') || nl.includes('promedio') || nl.includes('avg price') || nl.includes('average price') || nl.includes('average cost') || nl.includes('coste medio'))) {
+      const m = (l + ' ' + next).match(/(\d{1,5}(?:[.,]\d{1,4})?)/);
+      if (m) out.avgPrice = String(parseEsNumber(m[1]) || m[1].replace(',', '.'));
+    }
+    // Ticker (palabra en mayúsculas de 2-5 letras típica como AAPL, NVDA, VWCE)
+    if (!out.ticker) {
+      const tm = l.match(/\b([A-Z]{2,5}(?:\.[A-Z]{1,2})?)\b/);
+      if (tm && !['EUR', 'USD', 'GBP', 'ETF', 'BUY', 'SELL', 'CFD', 'ISA', 'TAX', 'AVG', 'MIN', 'MAX', 'NOW', 'DAY'].includes(tm[1])) {
+        out.ticker = tm[1];
+      }
+    }
+    // Precio actual (ej. "182,45 €" o "$214.30" arriba de la pantalla)
+    if (!out.currentPrice && i < 10) {
+      const pm = l.match(/(?:€|\$|EUR|USD)?\s*(\d{1,5}[.,]\d{2})\s*(?:€|\$|EUR|USD)/);
+      if (pm) out.currentPrice = String(parseEsNumber(pm[1]) || pm[1].replace(',', '.'));
+    }
+  }
+
+  out.name = out.ticker || lines[0]?.slice(0, 28) || 'Nuevo activo';
+  return out;
+}
+
+async function handleStockPhotoScan(e) {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+
+  compressImageFile(file, async (photoDataUrl) => {
+    showToast('Leyendo captura (100% en tu móvil)…');
+    try {
+      const T = await loadTesseract();
+      const res = await T.recognize(photoDataUrl, 'spa+eng');
+      const parsed = parseBrokerOcrText(res && res.data ? res.data.text : '');
+      parsed.photo = photoDataUrl;
+      openAssetSheet(null, parsed);
+      showToast('Revisa los datos detectados y pulsa Listo');
+    } catch {
+      openAssetSheet(null, { platform: 'Trading 212', photo: photoDataUrl });
+      showToast('Captura adjuntada · completa los números');
+    }
+  });
+}
+
 function loadPdfJs() {
   if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
   return new Promise((resolve, reject) => {
@@ -3623,6 +3722,7 @@ function init() {
   document.getElementById('sheet-close').addEventListener('click', () => closeSheet(true));
   document.getElementById('import-file-input').addEventListener('change', handleImportFile);
   document.getElementById('import-bank-input').addEventListener('change', handleBankImportFile);
+  document.getElementById('import-stock-photo').addEventListener('change', handleStockPhotoScan);
 
   if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
   if ('serviceWorker' in navigator) {
