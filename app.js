@@ -435,17 +435,31 @@ function getCat(id) {
 function getGoal(id) {
   return state.goals.find(g => g.id === id) || null;
 }
-function getGoalSaved(goalId) {
+function getGoalBreakdown(goalId) {
   const g = getGoal(goalId);
-  if (!g) return 0;
-  let delta = 0;
+  if (!g) return { available: 0, contributed: 0, spentFromSavings: 0, spentDirect: 0, spentTotal: 0, covered: 0, remaining: 0, pct: 0, movements: [] };
+  let contributed = 0, spentFromSavings = 0, spentDirect = 0;
+  const movements = [];
   for (const t of state.transactions) {
     if (t.goalId !== goalId) continue;
     const amt = Number(t.amount) || 0;
-    if (t.type === 'savings') delta += amt;
-    else if (t.categoryId === 'gasto_ahorros') delta -= amt;
+    if (t.type === 'savings') contributed += amt;
+    else if (isFromSavingsCat(t.categoryId)) spentFromSavings += amt;
+    else if (t.type === 'expense') spentDirect += amt;
+    movements.push(t);
   }
-  return (Number(g.initialSaved) || 0) + delta;
+  movements.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const initial = Number(g.initialSaved) || 0;
+  const available = initial + contributed - spentFromSavings;
+  const spentTotal = spentFromSavings + spentDirect;
+  const covered = available + spentTotal;
+  const target = Math.max(1, Number(g.target) || 1);
+  const remaining = Math.max(0, target - covered);
+  const pct = Math.min(100, Math.round((covered / target) * 100));
+  return { available, contributed, spentFromSavings, spentDirect, spentTotal, covered, remaining, pct, target, movements };
+}
+function getGoalSaved(goalId) {
+  return getGoalBreakdown(goalId).available;
 }
 function isFromSavingsCat(catId) {
   const c = getCat(catId);
@@ -1390,13 +1404,13 @@ function renderAdd() {
         <span class="bt-chip">Cambiar ${iconSvg('chevron', 13, 2.5)}</span>
       </button>
 
-      ${f.type === 'savings' || isFromSavingsCat(f.categoryId) ? `
-        <button class="bubble-trigger" id="pick-goal">
+      ${(f.type === 'savings' || f.type === 'expense' || isFromSavingsCat(f.categoryId)) ? `
+        <button type="button" class="bubble-trigger" id="pick-goal">
           <div class="bt-left">
             <div class="icon-box sm" style="background:var(--indigo-soft); color:var(--indigo)">${iconSvg('target', 16)}</div>
             <div>
-              <span class="bt-caption">${isFromSavingsCat(f.categoryId) ? 'Restar de objetivo' : 'Objetivo de ahorro'}</span>
-              <span class="bt-value">${escapeHtml(f.goalId && getGoal(f.goalId) ? getGoal(f.goalId).name : 'Ahorro general')}</span>
+              <span class="bt-caption">${isFromSavingsCat(f.categoryId) ? 'Sale de la hucha / meta' : (f.type === 'savings' ? 'Objetivo de ahorro' : 'Asociar a hucha (opcional)')}</span>
+              <span class="bt-value">${escapeHtml(f.goalId && getGoal(f.goalId) ? getGoal(f.goalId).name : (f.type === 'expense' && !isFromSavingsCat(f.categoryId) ? 'Ninguna' : 'Ahorro general'))}</span>
             </div>
           </div>
           <span class="bt-chip">Elegir ${iconSvg('chevron', 13, 2.5)}</span>
@@ -1647,7 +1661,7 @@ function saveNewTransaction() {
     type: f.type,
     categoryId: f.categoryId,
     subconcept,
-    goalId: (f.type === 'savings' || isFromSavingsCat(f.categoryId)) ? (f.goalId || '') : '',
+    goalId: (f.type === 'savings' || f.type === 'expense' || isFromSavingsCat(f.categoryId)) ? (f.goalId || '') : '',
     budgetMonth: resolvedBudgetMonth !== txDateMonth ? resolvedBudgetMonth : '',
     photo: f.photo || '',
     amount,
@@ -1719,20 +1733,22 @@ function renderGoals() {
     return;
   }
 
-  const totalSaved = state.goals.reduce((s, g) => s + getGoalSaved(g.id), 0);
+  const totalSaved = state.goals.reduce((s, g) => s + getGoalBreakdown(g.id).available, 0);
+  const totalSpentGoals = state.goals.reduce((s, g) => s + getGoalBreakdown(g.id).spentTotal, 0);
+  const totalCovered = state.goals.reduce((s, g) => s + getGoalBreakdown(g.id).covered, 0);
   const totalTarget = state.goals.reduce((s, g) => s + (Number(g.target) || 0), 0);
-  const globalPct = totalTarget > 0 ? Math.min(100, Math.round((totalSaved / totalTarget) * 100)) : 0;
+  const globalPct = totalTarget > 0 ? Math.min(100, Math.round((totalCovered / totalTarget) * 100)) : 0;
 
   el.innerHTML = `
     ${switcherHtml}
     <div class="hero-card">
       <div class="hero-inner goals-hero-flex">
         <div class="goals-hero-left">
-          <span class="hero-label">Total en tus objetivos</span>
+          <span class="hero-label">Disponible en huchas</span>
           <div class="hero-amount">${formatMoney(totalSaved)}</div>
           <div class="hero-legend" style="margin-top:0">
-            <span>Meta: ${formatMoney(totalTarget)}</span>
-            <span>Faltan: ${formatMoney(Math.max(0, totalTarget - totalSaved))}</span>
+            ${totalSpentGoals > 0 ? `<span>Pagado: ${formatMoney(totalSpentGoals)}</span>` : ''}
+            <span>Faltan: ${formatMoney(Math.max(0, totalTarget - totalCovered))}</span>
           </div>
         </div>
         ${renderProgressRing(globalPct, '#34D399', 94, 9, `<span class="ring-pct-hero">${globalPct}%</span>`)}
@@ -1746,24 +1762,21 @@ function renderGoals() {
 
     <div class="goals-grid">
       ${state.goals.map(g => {
-        const saved = getGoalSaved(g.id);
-        const target = Math.max(1, Number(g.target) || 1);
-        const pct = Math.min(100, Math.round((saved / target) * 100));
-        const rem = Math.max(0, target - saved);
-        const ringColor = pct >= 100 ? '#34D399' : (g.color || '#0A84FF');
+        const bk = getGoalBreakdown(g.id);
+        const ringColor = bk.pct >= 100 ? '#34D399' : (g.color || '#0A84FF');
         const center = `
           <span style="color:${ringColor}; display:flex">${iconSvg(ICONS[g.icon] ? g.icon : 'target', 22, 2.2)}</span>
-          <span class="goal-ring-pct" style="color:${ringColor}">${pct}%</span>
+          <span class="goal-ring-pct" style="color:${ringColor}">${bk.pct}%</span>
         `;
         return `
-          <div class="goal-tile" data-goal-id="${g.id}">
-            ${renderProgressRing(pct, ringColor, 90, 8, center)}
+          <div class="goal-tile" data-goal-id="${g.id}" style="cursor:pointer">
+            ${renderProgressRing(bk.pct, ringColor, 90, 8, center)}
             <div class="goal-tile-name">${escapeHtml(g.name)}</div>
-            <div class="goal-tile-amounts"><strong>${formatMoney(saved)}</strong> / ${formatMoney(target)}</div>
-            <div class="goal-tile-rem">${rem > 0 ? `Faltan ${formatMoney(rem)}` : '¡Cumplido!'}</div>
+            <div class="goal-tile-amounts"><strong>${formatMoney(bk.available)}</strong> disp. / ${formatMoney(bk.target)}</div>
+            <div class="goal-tile-rem">${bk.spentTotal > 0 ? `Pagado ${formatMoney(bk.spentTotal)} · ` : ''}${bk.remaining > 0 ? `Faltan ${formatMoney(bk.remaining)}` : '¡Cubierto!'}</div>
             <div class="goal-tile-actions">
-              <button class="mini-pill-btn" data-edit-goal="${g.id}" style="background:var(--fill); color:var(--text-secondary); padding:6px 10px">Editar</button>
-              <button class="mini-pill-btn" data-add-goal="${g.id}" style="padding:6px 12px">+ €</button>
+              <button type="button" class="mini-pill-btn" data-spend-goal="${g.id}" style="background:var(--orange-soft); color:var(--orange); padding:6px 10px">− Gasto</button>
+              <button type="button" class="mini-pill-btn" data-add-goal="${g.id}" style="padding:6px 11px">+ €</button>
             </div>
           </div>
         `;
@@ -1781,8 +1794,27 @@ function renderGoals() {
   });
 
   document.getElementById('btn-new-goal').addEventListener('click', () => openGoalSheet(null));
-  el.querySelectorAll('[data-edit-goal]').forEach(b => b.addEventListener('click', () => openGoalSheet(b.dataset.editGoal)));
-  el.querySelectorAll('[data-add-goal]').forEach(b => b.addEventListener('click', () => {
+  el.querySelectorAll('.goal-tile').forEach(card => {
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      openGoalDetailSheet(card.dataset.goalId);
+    });
+  });
+  el.querySelectorAll('[data-spend-goal]').forEach(b => b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const g = getGoal(b.dataset.spendGoal);
+    if (!g) return;
+    ui.addForm.type = 'expense';
+    ui.addForm.categoryId = 'gasto_ahorros';
+    ui.addForm.subconcept = `Gasto ${g.name}`;
+    ui.addForm.goalId = g.id;
+    ui.addForm.amount = '';
+    ui.addForm.date = todayStr();
+    switchTab('add');
+    setTimeout(() => { const inp = document.getElementById('add-amount'); if (inp) inp.focus(); }, 80);
+  }));
+  el.querySelectorAll('[data-add-goal]').forEach(b => b.addEventListener('click', (e) => {
+    e.stopPropagation();
     const g = getGoal(b.dataset.addGoal);
     if (!g) return;
     ui.addForm.type = 'savings';
@@ -1794,6 +1826,62 @@ function renderGoals() {
     switchTab('add');
     setTimeout(() => { const inp = document.getElementById('add-amount'); if (inp) inp.focus(); }, 80);
   }));
+}
+
+function openGoalDetailSheet(goalId) {
+  const g = getGoal(goalId);
+  if (!g) return;
+  const bk = getGoalBreakdown(goalId);
+  const ringCol = bk.pct >= 100 ? '#34D399' : (g.color || '#0A84FF');
+
+  openSheet(g.name, `
+    <div style="display:flex; align-items:center; gap:14px; background:var(--fill); padding:14px; border-radius:20px">
+      ${renderProgressRing(bk.pct, ringCol, 74, 7, `<span style="font-size:13px; font-weight:800; color:${ringCol}">${bk.pct}%</span>`)}
+      <div style="flex:1; min-width:0">
+        <div style="font-size:21px; font-weight:750; font-variant-numeric:tabular-nums">${formatMoney(bk.available)} <span style="font-size:12px; font-weight:600; color:var(--text-tertiary)">disp.</span></div>
+        <div style="font-size:12px; color:var(--text-secondary); margin-top:2px">Ya pagado: <strong>${formatMoney(bk.spentTotal)}</strong> · Meta: ${formatMoney(bk.target)}</div>
+        <div style="font-size:12px; font-weight:650; color:var(--accent); margin-top:2px">${bk.remaining > 0 ? `Te faltan ahorrar ${formatMoney(bk.remaining)}` : '¡Objetivo cubierto al 100%!'}</div>
+      </div>
+    </div>
+
+    <div style="display:flex; gap:8px; flex-wrap:wrap">
+      <button type="button" class="bubble-inline-btn" id="gd-add" style="margin:0">+ Aportar</button>
+      <button type="button" class="bubble-inline-btn" id="gd-spend" style="margin:0; background:var(--orange-soft); color:var(--orange)">− Apuntar gasto</button>
+      <button type="button" class="skip-pill" id="gd-edit" style="padding:8px 13px">Editar meta</button>
+    </div>
+
+    <div class="section-head" style="padding:4px 2px 0"><span class="section-title">Movimientos de esta hucha (${bk.movements.length})</span></div>
+    ${bk.movements.length ? `
+      <div class="imp-list" style="max-height:38vh">
+        ${bk.movements.map(t => renderTxRow(t, true)).join('')}
+      </div>
+    ` : `<p style="font-size:12.5px; color:var(--text-tertiary); text-align:center; padding:8px">Aún no hay aportaciones ni gastos asociados a esta hucha.</p>`}
+  `, (body) => {
+    body.querySelector('#gd-add').addEventListener('click', () => {
+      closeSheet(false);
+      ui.addForm.type = 'savings'; ui.addForm.categoryId = 'ahorro';
+      ui.addForm.subconcept = `Aportación ${g.name}`; ui.addForm.goalId = g.id;
+      ui.addForm.amount = ''; ui.addForm.date = todayStr();
+      switchTab('add');
+    });
+    body.querySelector('#gd-spend').addEventListener('click', () => {
+      closeSheet(false);
+      ui.addForm.type = 'expense'; ui.addForm.categoryId = 'gasto_ahorros';
+      ui.addForm.subconcept = `Gasto ${g.name}`; ui.addForm.goalId = g.id;
+      ui.addForm.amount = ''; ui.addForm.date = todayStr();
+      switchTab('add');
+    });
+    body.querySelector('#gd-edit').addEventListener('click', () => {
+      closeSheet(false);
+      setTimeout(() => openGoalSheet(g.id), 120);
+    });
+    body.querySelectorAll('.tx-row').forEach(row => {
+      row.addEventListener('click', () => {
+        closeSheet(false);
+        setTimeout(() => openEditTxSheet(row.dataset.txId), 120);
+      });
+    });
+  });
 }
 
 // ==========================================================
@@ -3353,7 +3441,7 @@ function renderHistory() {
         <div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('settings', 18)}</div>
         <div class="cat-meta">
           <div class="cat-name">Ajustes y datos</div>
-          <div class="cat-count">Tus datos se guardan en este dispositivo · v25</div>
+          <div class="cat-count">Tus datos se guardan en este dispositivo · v26</div>
         </div>
         <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
       </button>
@@ -3595,6 +3683,7 @@ function openEditTxSheet(txId) {
   let draftRec = !!tx.recurring;
   let draftBudget = tx.budgetMonth || '';
   let draftPhoto = tx.photo || '';
+  let draftGoal = tx.goalId || '';
   const isPay = tx.type === 'income' || tx.categoryId === 'nomina' || tx.categoryId === 'nomina_extra';
 
   const draw = () => {
@@ -3616,6 +3705,7 @@ function openEditTxSheet(txId) {
       tx.date = newDate;
       tx.recurring = draftRec;
       tx.budgetMonth = (isPay && draftBudget && draftBudget !== newDmk) ? draftBudget : '';
+      tx.goalId = (tx.type === 'savings' || tx.type === 'expense') ? (draftGoal || '') : '';
       tx.photo = draftPhoto || '';
       tx.note = ((bodyEl.querySelector('#edit-note') || {}).value || '').trim();
       saveState();
@@ -3647,7 +3737,12 @@ function openEditTxSheet(txId) {
             <div><span class="bt-caption">Cuenta para el mes de</span><span class="bt-value">${escapeHtml(budgetLbl)}</span></div>
             <span class="bt-chip">Cambiar ${iconSvg('chevron', 13, 2.5)}</span>
           </button>
-        ` : ''}
+        ` : `
+          <button type="button" class="bubble-trigger" id="edit-pick-goal">
+            <div><span class="bt-caption">${isFromSavingsCat(tx.categoryId) ? 'Sale de la hucha' : 'Hucha / meta asociada'}</span><span class="bt-value">${escapeHtml(draftGoal && getGoal(draftGoal) ? getGoal(draftGoal).name : 'Ninguna')}</span></div>
+            <span class="bt-chip">Elegir ${iconSvg('chevron', 13, 2.5)}</span>
+          </button>
+        `}
         <div class="bubble-trigger">
           <span class="bt-caption">Nota</span>
           <input type="text" id="edit-note" class="bt-input" placeholder="Opcional" value="${escapeHtml(tx.note || '')}">
@@ -3692,6 +3787,20 @@ function openEditTxSheet(txId) {
           onSelect: (val) => { draftRec = val === '1'; draw(); }
         });
       });
+      const gBtn = body.querySelector('#edit-pick-goal');
+      if (gBtn) {
+        gBtn.addEventListener('click', () => {
+          openBubblePicker({
+            title: '¿Asociar a una hucha?',
+            selected: draftGoal,
+            options: [
+              { value: '', label: 'Ninguna' },
+              ...state.goals.map(g => ({ value: g.id, label: g.name, iconHtml: renderIconBox(g, 'sm') }))
+            ],
+            onSelect: (val) => { draftGoal = val; draw(); }
+          });
+        });
+      }
       const bBtn = body.querySelector('#edit-pick-budget');
       if (bBtn) {
         bBtn.addEventListener('click', () => {
