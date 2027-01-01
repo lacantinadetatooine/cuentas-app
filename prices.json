@@ -1,11 +1,11 @@
 {
-  "updatedAt": "2026-12-31T21:03:55.502187Z",
-  "session": "cierre_final",
+  "updatedAt": "2027-01-01T01:55:32.256340Z",
+  "session": "apertura_eu",
   "count": 41,
   "quotes": {
     "EURUSD=X": {
-      "price": 1.0542,
-      "ytdPrice": 1.175,
+      "price": 1.054,
+      "ytdPrice": 1.054,
       "currency": "USD",
       "exchange": "CCY"
     },
@@ -70,7 +70,7 @@
       "exchange": "NCM"
     },
     "NVO": {
-      "price": 39.72,
+      "price": 39.7,
       "ytdPrice": 52.39,
       "currency": "USD",
       "exchange": "NYQ"
@@ -142,25 +142,25 @@
       "exchange": "NMS"
     },
     "KO": {
-      "price": 93.26,
+      "price": 93.24,
       "ytdPrice": 69.12,
       "currency": "USD",
       "exchange": "NYQ"
     },
     "MCD": {
-      "price": 288.565,
+      "price": 288.55,
       "ytdPrice": 303.26,
       "currency": "USD",
       "exchange": "NYQ"
     },
     "V": {
-      "price": 434.08,
+      "price": 434.24,
       "ytdPrice": 346.48,
       "currency": "USD",
       "exchange": "NYQ"
     },
     "MA": {
-      "price": 663.79,
+      "price": 663.6,
       "ytdPrice": 563.13,
       "currency": "USD",
       "exchange": "NYQ"
@@ -172,7 +172,7 @@
       "exchange": "NYQ"
     },
     "SPOT": {
-      "price": 624.24,
+      "price": 624.02,
       "ytdPrice": 575.0,
       "currency": "USD",
       "exchange": "NYQ"
@@ -208,13 +208,13 @@
       "exchange": "NMS"
     },
     "BRK-B": {
-      "price": 586.94,
+      "price": 587.01,
       "ytdPrice": 496.85,
       "currency": "USD",
       "exchange": "NYQ"
     },
     "SONY": {
-      "price": 26.3,
+      "price": 26.29,
       "ytdPrice": 25.88,
       "currency": "USD",
       "exchange": "NYQ"
