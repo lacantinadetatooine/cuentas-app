@@ -247,6 +247,7 @@ let state = {
   customSubconcepts: {},
   skippedHabits: {}, // { 'YYYY-MM': ['habitKey', ...] }
   hiddenHabits: [], // ['habitKey', ...] eliminados de habituales
+  forecastDays: {}, // { habitKey: 1..31 } día previsto editable para fijos (HBO, AECC, etc.)
   merchantRules: {}, // { normalizedConcept: { categoryId, type } } aprendizaje del importador
   lastSubByCat: {}, // { catId: 'subconcept' }
   uiLastTab: 'home',
@@ -381,6 +382,7 @@ function loadState() {
         transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
         customSubconcepts: parsed.customSubconcepts || {},
         hiddenHabits: Array.isArray(parsed.hiddenHabits) ? parsed.hiddenHabits : [],
+        forecastDays: parsed.forecastDays && typeof parsed.forecastDays === 'object' ? parsed.forecastDays : {},
         merchantRules: parsed.merchantRules && typeof parsed.merchantRules === 'object' ? parsed.merchantRules : {},
         lastUsed: parsed.lastUsed || state.lastUsed
       };
@@ -1006,9 +1008,11 @@ function computeForecastForMonth(targetMonth) {
 
     if (!cadence) continue;
 
-    // Día previsto: mediana de los días del mes en que suele caer
+    // Día previsto: si lo fijaste manualmente lo respetamos; si no, mediana histórica
     const days = sorted.map(t => Number((t.date || '').slice(8, 10))).filter(d => d >= 1 && d <= 31).sort((a, b) => a - b);
-    const expectedDay = days.length ? days[Math.floor(days.length / 2)] : 1;
+    const autoDay = days.length ? days[Math.floor(days.length / 2)] : 1;
+    const customDay = state.forecastDays && Number(state.forecastDays[g.key]);
+    const expectedDay = (customDay >= 1 && customDay <= 31) ? customDay : autoDay;
     // Importe previsto: último valor cobrado
     const expectedAmount = Number(sorted[sorted.length - 1].amount) || 0;
     const paidThisMonth = currentMonthKeys.has(g.key);
@@ -4217,14 +4221,16 @@ function renderHistory() {
               const done = fc.paidThisMonth || fc.skipped;
               return `
                 <div class="learned-row">
-                  ${renderIconBox(cat, 'sm')}
-                  <div class="tx-info">
-                    <div class="tx-title">
-                      <span>${escapeHtml(fc.subconcept)}</span>
-                      <span class="pill-tag" style="background:${fc.cadence === 'Anual' ? 'var(--orange-soft)' : 'var(--fill)'}; color:${fc.cadence === 'Anual' ? 'var(--orange)' : 'var(--text-secondary)'}">${fc.cadence}</span>
+                  <button type="button" data-fc-day="${escapeHtml(fc.key)}" data-fc-cur="${fc.expectedDay}" data-fc-name="${escapeHtml(fc.subconcept)}" style="display:flex; align-items:center; gap:11px; flex:1; min-width:0; text-align:left">
+                    ${renderIconBox(cat, 'sm')}
+                    <div class="tx-info">
+                      <div class="tx-title">
+                        <span>${escapeHtml(fc.subconcept)}</span>
+                        <span class="pill-tag" style="background:${fc.cadence === 'Anual' ? 'var(--orange-soft)' : 'var(--fill)'}; color:${fc.cadence === 'Anual' ? 'var(--orange)' : 'var(--text-secondary)'}">${fc.cadence}</span>
+                      </div>
+                      <div class="tx-meta">Día ${fc.expectedDay} · ~${formatMoney(fc.expectedAmount)}${fc.skipped && !fc.paidThisMonth ? ' · Saltado' : ''}</div>
                     </div>
-                    <div class="tx-meta">Día ~${fc.expectedDay} · ~${formatMoney(fc.expectedAmount)}${fc.skipped && !fc.paidThisMonth ? ' · Saltado' : ''}</div>
-                  </div>
+                  </button>
                   ${fc.paidThisMonth
                     ? `<span class="mini-pill-btn done">Llegó ✓</span>`
                     : fc.skipped
@@ -4291,7 +4297,7 @@ function renderHistory() {
         <div class="icon-box sm" style="background:var(--fill); color:var(--text-secondary)">${iconSvg('settings', 18)}</div>
         <div class="cat-meta">
           <div class="cat-name">Ajustes y datos</div>
-          <div class="cat-count">Tus datos se guardan en este dispositivo · v33</div>
+          <div class="cat-count">Tus datos se guardan en este dispositivo · v34</div>
         </div>
         <div class="cat-chevron">${iconSvg('chevron', 15, 2.5)}</div>
       </button>
@@ -4454,6 +4460,32 @@ function renderHistory() {
       });
     }
   }
+  el.querySelectorAll('[data-fc-day]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.fcDay;
+      const curDay = Number(btn.dataset.fcCur) || 1;
+      const name = btn.dataset.fcName || 'Cobro fijo';
+      openSheet(`Día previsto · ${name}`, `
+        <div class="bubble-grid">
+          <div class="bubble-trigger">
+            <span class="bt-caption">Día del mes (1–31)</span>
+            <input type="number" min="1" max="31" inputmode="numeric" id="fc-day-inp" class="bt-input" style="font-size:20px; font-weight:700; color:var(--accent)" value="${curDay}">
+          </div>
+        </div>
+        <p style="font-size:12px; color:var(--text-tertiary); text-align:center">Se recordará siempre para este cobro fijo. Pulsa <strong>Listo</strong> arriba para guardar.</p>
+      `, null, () => {
+        const val = parseInt((document.getElementById('fc-day-inp') || {}).value, 10);
+        if (!val || val < 1 || val > 31) { showToast('Pon un día entre 1 y 31'); return false; }
+        if (!state.forecastDays || typeof state.forecastDays !== 'object') state.forecastDays = {};
+        state.forecastDays[key] = val;
+        saveState();
+        renderHistory();
+        showToast(`${name}: actualizado al día ${val}`);
+        return true;
+      });
+    });
+  });
+
   el.querySelectorAll('[data-edit-habit]').forEach(btn => {
     btn.addEventListener('click', () => {
       const h = habits.find(x => x.key === btn.dataset.editHabit);
