@@ -1,11 +1,11 @@
 {
-  "updatedAt": "2027-01-01T21:28:23.852331Z",
-  "session": "cierre_final",
+  "updatedAt": "2027-01-02T01:59:27.143081Z",
+  "session": "apertura_eu",
   "count": 41,
   "quotes": {
     "EURUSD=X": {
-      "price": 1.0552,
-      "ytdPrice": 1.0552,
+      "price": 1.0544,
+      "ytdPrice": 1.0544,
       "currency": "USD",
       "exchange": "CCY"
     },
